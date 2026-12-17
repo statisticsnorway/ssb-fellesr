@@ -8,7 +8,8 @@ versjoner_filer(
   filstier,
   logg_fil = "versjonering_logg.json",
   arbeidsmappe,
-  periode
+  periode,
+  eksterne_filer = NULL
 )
 }
 \arguments{
@@ -18,6 +19,11 @@ Funksjonen antar at filene er registrert som variable i det globale miljøet.}
 \item{logg_fil}{Navnet på loggfilen der kjøringsinformasjon og versjonerte filer lagres. Standard er "versjonering_logg.json".}
 
 \item{arbeidsmappe}{Stien til arbeidsmappen der loggfilen lagres.}
+
+\item{periode}{En karakterstreng som spesifiserer tidsperioden for kjøringen (f.eks. "2025").}
+
+\item{eksterne_filer}{Valgfri karaktervektor eller navngitt liste med eksterne filstier (eller variabelnavn i globalt miljø)
+som brukes i kjøringen og skal loggføres i \code{versjonering_logg.json} uten at filene skrives på nytt.}
 }
 \value{
 En liste som inneholder filstiene til de siste versjonene av de versjonerte filene.

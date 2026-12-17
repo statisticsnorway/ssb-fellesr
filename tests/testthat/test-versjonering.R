@@ -131,6 +131,56 @@ test_that("finn_versjon fungerer", {
 
 })
 
+test_that("v0 slettes når v1 opprettes og eksterne_filer logges i versjoner_filer", {
+
+  v0_dir <- file.path(test_dir, "v0_test")
+  dir.create(v0_dir, recursive = TRUE)
+
+  # Opprett en ekstern fil
+  ekstern_sti <- file.path(v0_dir, "ekstern_inndata_v1.parquet")
+  arrow::write_parquet(data.frame(id = 1:3, x = c(10, 20, 30)), ekstern_sti)
+
+  # Opprett v0-filsti med lag_versjonert_filsti(..., versjon = "v0")
+  min_fil_v0 <- lag_versjonert_filsti(file.path(v0_dir, "egen_utdata.parquet"), versjon = "v0")
+  expect_equal(basename(min_fil_v0), "egen_utdata_v0.parquet")
+
+  arrow::write_parquet(data.frame(id = 1:3, verdi = c(1, 2, 3)), min_fil_v0)
+  expect_true(file.exists(min_fil_v0))
+
+  assign("min_fil_v0", min_fil_v0, envir = globalenv())
+  on.exit(rm("min_fil_v0", envir = globalenv()), add = TRUE)
+
+  res1 <- versjoner_filer(
+    filstier = "min_fil_v0",
+    arbeidsmappe = v0_dir,
+    periode = "2026",
+    eksterne_filer = c(ekstern_inndata = ekstern_sti)
+  )
+
+  # v1 skal være opprettet og v0 skal være slettet
+  expect_equal(basename(res1$min_fil_v0), "egen_utdata_v1.parquet")
+  expect_true(file.exists(res1$min_fil_v0))
+  expect_false(file.exists(min_fil_v0))
+
+  # Loggfilen skal inneholde både versjonerte_filer og eksterne_filer
+  logg <- jsonlite::fromJSON(file.path(v0_dir, "versjonering_logg.json"))
+  expect_equal(logg$R1$versjonerte_filer$min_fil_v0, res1$min_fil_v0)
+  expect_equal(logg$R1$eksterne_filer$ekstern_inndata, ekstern_sti)
+
+  # Ny kjøring med ny v0 som har endrede verdier -> oppretter v2 og sletter v0
+  arrow::write_parquet(data.frame(id = 1:3, verdi = c(1, 2, 99)), min_fil_v0)
+  res2 <- versjoner_filer(
+    filstier = "min_fil_v0",
+    arbeidsmappe = v0_dir,
+    periode = "2026",
+    eksterne_filer = c(ekstern_inndata = ekstern_sti)
+  )
+  expect_equal(basename(res2$min_fil_v0), "egen_utdata_v2.parquet")
+  expect_true(file.exists(res2$min_fil_v0))
+  expect_false(file.exists(min_fil_v0))
+
+})
+
 # Rydding -----------------------------------------------------------------
 
 ## Sletter testmappe ------------------------------------------------------

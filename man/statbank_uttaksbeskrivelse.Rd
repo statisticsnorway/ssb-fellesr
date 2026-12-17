@@ -7,7 +7,7 @@
 \usage{
 statbank_uttaksbeskrivelse(
   tabell_id,
-  laste_bruker,
+  laste_bruker = "",
   ask = TRUE,
   username_encryptedpassword = "",
   boundary = 12345,

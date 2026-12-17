@@ -28,11 +28,10 @@ statbank_encrypt_request <- function(laste_bruker,
     }
   }
 
-  if (db == "PROD"){
-    statbank_encrypt_env <- 'STATBANK_ENCRYPT_URL'
-
-  } else if (db == "TEST"){
+  if (db == "TEST" && Sys.getenv("STATBANK_TEST_ENCRYPT_URL") != ""){
     statbank_encrypt_env <- 'STATBANK_TEST_ENCRYPT_URL'
+  } else {
+    statbank_encrypt_env <- 'STATBANK_ENCRYPT_URL'
   }
 
   # Prodsonen
@@ -47,12 +46,6 @@ statbank_encrypt_request <- function(laste_bruker,
 
     # DAPLA
   } else {
-
-    if (db == "PROD"){
-      statbank_encrypt_env <- 'STATBANK_ENCRYPT_URL'
-    } else if (db == "TEST"){
-      statbank_encrypt_env <- 'STATBANK_TEST_ENCRYPT_URL'
-    }
 
     encrypt_request <- httr::POST(
       Sys.getenv(statbank_encrypt_env),
@@ -104,13 +97,13 @@ statbank_encrypt_request <- function(laste_bruker,
 #' @encoding UTF-8
 
 statbank_uttaksbeskrivelse <- function(tabell_id,
-                                       laste_bruker,
+                                       laste_bruker = "",
                                        ask = TRUE,
                                        username_encryptedpassword = "",
                                        boundary = 12345,
                                        db = NULL) {
     
-      if (is.null(db)){
+  if (is.null(db)){
     if (Sys.getenv("DAPLA_ENVIRONMENT") == "PROD") {
       db <- "PROD"
     } else {
@@ -122,34 +115,54 @@ statbank_uttaksbeskrivelse <- function(tabell_id,
     username_encryptedpassword <- statbank_encrypt_request(laste_bruker = laste_bruker, db = db)
   }
 
-  if (db == "TEST"){
+  if (db == "TEST" && Sys.getenv("STATBANK_TEST_BASE_URL") != ""){
     statbank_base_url_env <- "STATBANK_TEST_BASE_URL"
   } else {
     statbank_base_url_env <- "STATBANK_BASE_URL"
   }
 
-  # print()
-
   URL <- paste0(Sys.getenv(statbank_base_url_env), 'statbank/sos/v1/uttaksbeskrivelse?', "tableId=", tabell_id)
 
-  uttaksbeskrivelse <- httr::GET(URL,
-                                 httr::add_headers(
-                                   'Authorization' = paste0('Basic ', username_encryptedpassword),
-                                   'Content-Type' = paste0('multipart/form-data; boundary=', boundary),
-                                   'Connection' = 'keep-alive',
-                                   'Accept' = '*/*',
-                                   'User-Agent' = user_agent()
-                                 ))
+  uttaksbeskrivelse_res <- httr::GET(URL,
+                                     httr::add_headers(
+                                       'Authorization' = paste0('Basic ', username_encryptedpassword),
+                                       'Content-Type' = paste0('multipart/form-data; boundary=', boundary),
+                                       'Connection' = 'keep-alive',
+                                       'Accept' = '*/*',
+                                       'User-Agent' = user_agent()
+                                     ))
+
+  if (httr::status_code(uttaksbeskrivelse_res) %in% c(401, 403)) {
+    stop("Feil brukernavn eller passord for lastebruker ", laste_bruker, " (", db, ").", call. = FALSE)
+  }
 
   uttaksbeskrivelse <- tryCatch({
-    jsonlite::fromJSON(httr::content(uttaksbeskrivelse, as = "text"))
+    jsonlite::fromJSON(httr::content(uttaksbeskrivelse_res, as = "text", encoding = "UTF-8"))
   }, error = function(e) {
-    uttaksbeskrivelse <- rvest::html_nodes(rvest::read_html(uttaksbeskrivelse), "body") %>%
+    uttaksbeskrivelse <- rvest::html_nodes(rvest::read_html(uttaksbeskrivelse_res), "body") %>%
       as.character()
     uttaksbeskrivelse <- gsub("<.*?>", "", uttaksbeskrivelse)
     uttaksbeskrivelse <- gsub("\t", "", uttaksbeskrivelse)
     jsonlite::fromJSON(uttaksbeskrivelse)
   })
+
+  # Sjekk om API-et returnerte en feilmelding (f.eks. ORA-01017 ved feil passord)
+  if (!is.null(uttaksbeskrivelse$ExceptionMessage)) {
+    if (grepl("ORA-01017|invalid username/password", uttaksbeskrivelse$ExceptionMessage, ignore.case = TRUE)) {
+      stop("Feil brukernavn eller passord for lastebruker ", laste_bruker, " (", db, ").", call. = FALSE)
+    } else {
+      stop("Feil ved henting av uttaksbeskrivelse for tabell ", tabell_id, ": ",
+           uttaksbeskrivelse$ExceptionMessage, call. = FALSE)
+    }
+  }
+
+  # Sjekk om spørringen kommer tilbake tom (f.eks. feil tabell_id eller manglende tilgang)
+  if (is.null(uttaksbeskrivelse) || length(uttaksbeskrivelse) == 0 ||
+      is.null(uttaksbeskrivelse$deltabller) || length(uttaksbeskrivelse$deltabller$variabler) == 0) {
+    stop("Uttaksbeskrivelsen for tabell ", tabell_id, " kom tilbake tom. ",
+         "Sjekk at tabell_id er riktig og at lastebruker ", laste_bruker, " har tilgang til tabellen i ", db, ".",
+         call. = FALSE)
+  }
 
   return(uttaksbeskrivelse)
 }
@@ -235,6 +248,10 @@ statbank_validering <- function(data,
 
     data_1 <- data.frame(data[i])
 
+    if (nrow(data_1) == 0) {
+      stop("Lastefilen for tabell ", tabell_id, " er tom (0 rader).", call. = FALSE)
+    }
+
     if (any(is.na(data_1)) == TRUE){
       print(data_1[!complete.cases(data_1), ] )
       stop("NA (manglende verdier) er ikke tillatt i statistikkbanken. Fjern disse eller erstatt disse med gyldige verdier")
@@ -259,6 +276,9 @@ statbank_validering <- function(data,
     # Fjerner uten kodeliste #
     variabler_med_kodeliste <- variabler %>%
       dplyr::filter(Kodeliste_id != "-") # OBS
+
+    variabler_uten_kodeliste <- variabler %>%
+      dplyr::filter(Kodeliste_id == "-")
 
     # Legger til kolonnenavn #
     if (length(colnames(data_1)) != length(kolonnenavn)){
@@ -299,6 +319,62 @@ statbank_validering <- function(data,
         ),
         problemer = paste0(problemer, problemer_2)) %>%
         dplyr::select(-problemer_2)
+    }
+
+    # Validering av Tid (variabler uten kodeliste, f.eks. årstall, intervall, kvartal, måned, uke)
+    for (tid_var in variabler_uten_kodeliste$Klassifikasjonsvariabel) {
+      tid_pos <- which(Klassifikasjonsvariabel == tid_var)
+      eksempel_tid <- NULL
+      if (!is.null(uttaksbeskrivelse$deltabller$eksempel_linje) &&
+          length(uttaksbeskrivelse$deltabller$eksempel_linje) >= i) {
+        eksempel_deler <- strsplit(as.character(uttaksbeskrivelse$deltabller$eksempel_linje[i]), ";")[[1]]
+        if (length(eksempel_deler) >= tid_pos) {
+          eksempel_tid <- trimws(eksempel_deler[tid_pos])
+        }
+      }
+
+      # Bestem gyldig regex-mønster basert på eksempel_linje eller generelle Statbank-tidsformater
+      if (!is.null(eksempel_tid) && nzchar(eksempel_tid)) {
+        if (grepl("^\\d{4}$", eksempel_tid)) {
+          tid_pattern <- "^\\d{4}$"
+          tid_beskrivelse <- paste0("årstall på formatet 'YYYY' (f.eks. '", eksempel_tid, "')")
+        } else if (grepl("^\\d{4}-\\d{4}$", eksempel_tid)) {
+          tid_pattern <- "^\\d{4}-\\d{4}$"
+          tid_beskrivelse <- paste0("årsintervall på formatet 'YYYY-YYYY' (f.eks. '", eksempel_tid, "')")
+        } else if (grepl("^\\d{4}/\\d{4}$", eksempel_tid)) {
+          tid_pattern <- "^\\d{4}/\\d{4}$"
+          tid_beskrivelse <- paste0("årsintervall på formatet 'YYYY/YYYY' (f.eks. '", eksempel_tid, "')")
+        } else if (grepl("^\\d{4}K[1-4]$", eksempel_tid)) {
+          tid_pattern <- "^\\d{4}K[1-4]$"
+          tid_beskrivelse <- paste0("kvartal på formatet 'YYYYK1'-'YYYYK4' (f.eks. '", eksempel_tid, "')")
+        } else if (grepl("^\\d{4}M\\d{2}$", eksempel_tid)) {
+          tid_pattern <- "^\\d{4}M(0[1-9]|1[0-2])$"
+          tid_beskrivelse <- paste0("måned på formatet 'YYYYM01'-'YYYYM12' (f.eks. '", eksempel_tid, "')")
+        } else if (grepl("^\\d{4}H[1-2]$", eksempel_tid)) {
+          tid_pattern <- "^\\d{4}H[1-2]$"
+          tid_beskrivelse <- paste0("halvår på formatet 'YYYYH1'-'YYYYH2' (f.eks. '", eksempel_tid, "')")
+        } else if (grepl("^\\d{4}U\\d{2}$", eksempel_tid)) {
+          tid_pattern <- "^\\d{4}U(0[1-9]|[1-4][0-9]|5[0-3])$"
+          tid_beskrivelse <- paste0("uke på formatet 'YYYYU01'-'YYYYU53' (f.eks. '", eksempel_tid, "')")
+        } else if (grepl("^\\d{8}$", eksempel_tid)) {
+          tid_pattern <- "^\\d{8}$"
+          tid_beskrivelse <- paste0("dato på formatet 'YYYYMMDD' (f.eks. '", eksempel_tid, "')")
+        } else {
+          tid_pattern <- "^(\\d{4}|\\d{4}[-/]\\d{4}|\\d{4}K[1-4]|\\d{4}M(0[1-9]|1[0-2])|\\d{4}H[1-2]|\\d{4}U(0[1-9]|[1-4][0-9]|5[0-3])|\\d{8}|\\d{4}-\\d{2}-\\d{2})$"
+          tid_beskrivelse <- paste0("gyldig tidsformat (f.eks. '", eksempel_tid, "')")
+        }
+      } else {
+        tid_pattern <- "^(\\d{4}|\\d{4}[-/]\\d{4}|\\d{4}K[1-4]|\\d{4}M(0[1-9]|1[0-2])|\\d{4}H[1-2]|\\d{4}U(0[1-9]|[1-4][0-9]|5[0-3])|\\d{8}|\\d{4}-\\d{2}-\\d{2})$"
+        tid_beskrivelse <- "gyldig tidsformat (f.eks. årstall 'YYYY', intervall 'YYYY-YYYY', kvartal 'YYYYK1' eller måned 'YYYYM01')"
+      }
+
+      tid_verdier <- as.character(data_1[[tid_var]])
+      ugyldig_tid <- !grepl(tid_pattern, tid_verdier)
+      if (any(ugyldig_tid)) {
+        ugyldige_eksempler <- paste(unique(tid_verdier[ugyldig_tid]), collapse = ", ")
+        print(paste0("OBS: Ugyldig format for '", tid_var, "' (", ugyldige_eksempler, "). Forventet ", tid_beskrivelse, "."))
+        data_1$problemer[ugyldig_tid] <- paste0(data_1$problemer[ugyldig_tid], tid_var)
+      }
     }
 
     problemer <- data_1 %>%
@@ -417,16 +493,21 @@ statbank_lasting <- function(lastefil,
     print("OBS: tabell-ID er numerisk, denne maa ha en karakterverdi (legg til fnutter)")
   }
 
+  publiseringsdato_dato <- as.Date(publiseringsdato, format = "%Y-%m-%d")
+  if (is.na(publiseringsdato_dato)) {
+    stop("Ugyldig format på publiseringsdato ('", publiseringsdato, "'). Formatet må være 'YYYY-MM-DD'.", call. = FALSE)
+  }
+
+  if (publiseringsdato_dato <= Sys.Date()) {
+    stop("OBS: publiseringsdato må settes til en dato frem i tid (angitt: ", publiseringsdato, ").", call. = FALSE)
+  }
+
   if (weekdays(as.POSIXlt(publiseringsdato)) %in% c("Saturday", "Sunday")) {
     print("OBS: publiseringsdato er satt til en helg. Er dette med vilje?")
   }
 
   if (as.POSIXlt(publiseringsdato)-as.POSIXlt(Sys.Date()) > 120) {
     print("OBS: publiseringsdato kan ikke settes mer enn 120 dager frem i tid")
-  }
-
-  if (as.POSIXlt(publiseringsdato, tz = "UTC") < as.POSIXlt(Sys.Date(), tz = "UTC")) {
-    print("OBS: publiseringsdato må settes til en dato frem i tid")
   }
 
 
@@ -473,6 +554,7 @@ statbank_lasting <- function(lastefil,
 
 
   uttaksbeskrivelse <- statbank_uttaksbeskrivelse(tabell_id = tabell_id,
+                                                  laste_bruker = laste_bruker,
                                                   ask = FALSE,
                                                   username_encryptedpassword = username_encryptedpassword,
                                                   db = db)
@@ -484,14 +566,13 @@ statbank_lasting <- function(lastefil,
     stop()
   }
 
-  body <- statbank_body(data = lastefil, tabell_id = tabell_id, ask = FALSE, username_encryptedpassword = username_encryptedpassword)
+  body <- statbank_body(data = lastefil, tabell_id = tabell_id, ask = FALSE, username_encryptedpassword = username_encryptedpassword, db = db)
 
 
-  if (db == "PROD"){
-    statbank_base_url_env <- 'STATBANK_BASE_URL'
-
-  } else if (db == "TEST"){
+  if (db == "TEST" && Sys.getenv("STATBANK_TEST_BASE_URL") != ""){
     statbank_base_url_env <- 'STATBANK_TEST_BASE_URL'
+  } else {
+    statbank_base_url_env <- 'STATBANK_BASE_URL'
   }
 
 

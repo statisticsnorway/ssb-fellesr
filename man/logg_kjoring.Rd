@@ -8,7 +8,8 @@ logg_kjoring(
   resultat,
   logg_fil = "versjonering_logg.json",
   arbeidsmappe,
-  periode
+  periode,
+  eksterne_filer = NULL
 )
 }
 \arguments{
@@ -17,6 +18,10 @@ logg_kjoring(
 \item{logg_fil}{En karakterstreng som representerer navnet på loggfilen. Standard er \code{"versjonering_logg.json"}.}
 
 \item{arbeidsmappe}{En karakterstreng som representerer banen til arbeidsmappen der loggfilen skal lagres.}
+
+\item{periode}{En karakterstreng som spesifiserer tidsperioden for kjøringen.}
+
+\item{eksterne_filer}{Valgfri navngitt liste med eksterne filstier som er brukt i kjøringen.}
 }
 \value{
 Returnerer den oppdaterte loggen som en liste. Hvis ingen endringer ble oppdaget, returnerer funksjonen uten å oppdatere loggen.

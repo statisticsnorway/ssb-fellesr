@@ -219,6 +219,11 @@ lag_versjonert_filsti <- function(fil,
   
   filendelse <- tools::file_ext(fil)
   
+  # Opprett filsti for midlertidig arbeidsfil (v0)
+  if (identical(versjon, "v0") || identical(versjon, 0) || identical(versjon, 0L)) {
+    return(paste0(mappe, "/", basenavn, "_v0.", filendelse))
+  }
+  
   # Hent alle filer i mappen som matcher basenavnet
   filer <- list.files(mappe, basenavn)
   
@@ -227,7 +232,8 @@ lag_versjonert_filsti <- function(fil,
     stop("Fant ingen filer som matchet ", basenavn, " i ", mappe, ".")
   }
   
-  versjonerte_filer <- filer[grepl("_v\\d{1,}\\..*$", filer)]
+  # Kun ferdig versjonerte filer (>= v1) regnes som eksisterende versjoner
+  versjonerte_filer <- filer[grepl("_v[1-9]\\d*\\..*$", filer)]
   
   if (length(versjonerte_filer) == 0) {
     # Ingen versjonerte filer funnet
@@ -660,7 +666,8 @@ sjekk_endring <- function(filsti,
 logg_kjoring <- function(resultat,
                          logg_fil = "versjonering_logg.json",
                          arbeidsmappe,
-                         periode) {
+                         periode,
+                         eksterne_filer = NULL) {
   
   logg_filsti <- glue::glue("{arbeidsmappe}/{logg_fil}")
   
@@ -674,10 +681,11 @@ logg_kjoring <- function(resultat,
       # Hent den siste oppføringen (siste kjøring)
       siste_kjoring <- logg[[length(logg)]]
       
-      # Sjekk om den nye kjøringen er identisk med den siste versjonerte filene
-      identisk <- identical(siste_kjoring$versjonerte_filer, resultat)
+      # Sjekk om den nye kjøringen er identisk med de siste versjonerte og eksterne filene
+      identisk_egne <- identical(siste_kjoring$versjonerte_filer, resultat)
+      identisk_eksterne <- identical(siste_kjoring$eksterne_filer, eksterne_filer)
       
-      if (identisk) {
+      if (identisk_egne && identisk_eksterne) {
         cat("Ingenting har endret seg siden forrige kjøring. Loggen oppdateres ikke.\n")
         return(logg)
       }
@@ -706,6 +714,10 @@ logg_kjoring <- function(resultat,
     versjonerte_filer = resultat
   )
   
+  if (!is.null(eksterne_filer)) {
+    ny_kjoring$eksterne_filer <- eksterne_filer
+  }
+  
   # Legg til den nye kjøringen i loggen
   logg[[kjoring_id]] <- ny_kjoring
   
@@ -733,13 +745,18 @@ logg_kjoring <- function(resultat,
 #' Funksjonen antar at filene er registrert som variable i det globale miljøet.
 #' @param logg_fil Navnet på loggfilen der kjøringsinformasjon og versjonerte filer lagres. Standard er "versjonering_logg.json".
 #' @param arbeidsmappe Stien til arbeidsmappen der loggfilen lagres.
+#' @param periode En karakterstreng som spesifiserer tidsperioden for kjøringen (f.eks. "2025").
+#' @param eksterne_filer Valgfri karaktervektor eller navngitt liste med eksterne filstier (eller variabelnavn i globalt miljø)
+#' som brukes i kjøringen og skal loggføres i `versjonering_logg.json` uten at filene skrives på nytt.
 #'
 #' @details
 #' Funksjonen itererer over en liste med filstier og sjekker først om en versjonert fil allerede eksisterer. Hvis det ikke finnes
-#' en versjonert fil opprettes versjon 1 (v1) automatisk. Dersom versjonerte filer allerede eksisterer sjekkes det om det har skjedd endringer
+#' en versjonert fil opprettes versjon 1 (v1) automatisk, og en eventuell midlertidig `_v0`-fil (eller uversjonert arbeidsfil) slettes.
+#' Dersom versjonerte filer allerede eksisterer sjekkes det om det har skjedd endringer
 #' i kolonner, datatyper eller verdier for hver fil (mot den siste versjonerte filen) ved hjelp av \code{\link{sjekk_endring}}. Hvis det er oppdaget endringer,
 #' vil funksjonen opprette en ny versjon av filen. Hvis ingen endringer oppdages, returneres stien til den siste versjonerte filen.
-#' Etter hver kjøring, oppdateres loggfilen med informasjon om hvilke versjoner av filene som har blitt brukt i kjøringen samt metadata om kjøringen
+#' En eventuell midlertidig `_v0`-fil slettes etter sammenligningen.
+#' Etter hver kjøring, oppdateres loggfilen med informasjon om hvilke versjoner av filene (inkludert eventuelle `eksterne_filer`) som har blitt brukt i kjøringen samt metadata om kjøringen
 #' (`kjoring_id` og `dato_tid`) ved hjelp av \code{\link{logg_kjoring}}.
 #'
 #' @return En liste som inneholder filstiene til de siste versjonene av de versjonerte filene.
@@ -748,35 +765,73 @@ logg_kjoring <- function(resultat,
 #' \dontrun{
 #' # Lag versjonerte filstier for en liste med filnavn
 #' filstier <- c("filsti1", "filsti2")
-#' versjoner_filer(filstier)
+#' versjoner_filer(filstier, arbeidsmappe = "prosjekt", periode = "2025")
 #'
 #'}
 #' @export
 versjoner_filer <- function(filstier,
                             logg_fil = "versjonering_logg.json",
                             arbeidsmappe,
-                            periode) {
+                            periode,
+                            eksterne_filer = NULL) {
   
   # Lager liste med filstier
   filstier_liste <- setNames(mget(filstier, envir = globalenv()), filstier)
+  
+  # Håndter eventuelle eksterne filer (kun loggføring av versjon/filsti som brukes)
+  eksterne_filer_liste <- NULL
+  if (!is.null(eksterne_filer)) {
+    if (is.character(eksterne_filer) && is.null(names(eksterne_filer)) &&
+        all(vapply(eksterne_filer, exists, logical(1), envir = globalenv()))) {
+      eksterne_filer_liste <- setNames(mget(eksterne_filer, envir = globalenv()), eksterne_filer)
+    } else {
+      eksterne_filer_liste <- as.list(eksterne_filer)
+      for (idx in seq_along(eksterne_filer_liste)) {
+        val <- eksterne_filer_liste[[idx]]
+        if (is.character(val) && length(val) == 1 && !file.exists(val) && exists(val, envir = globalenv())) {
+          eksterne_filer_liste[[idx]] <- get(val, envir = globalenv())
+        }
+      }
+      if (is.null(names(eksterne_filer_liste))) {
+        names(eksterne_filer_liste) <- vapply(eksterne_filer_liste, function(x) {
+          gsub(pattern = "_v\\d{1,}$", replacement = "", x = tools::file_path_sans_ext(basename(x)))
+        }, character(1))
+      }
+    }
+    
+    eksterne_filer_liste <- purrr::map(eksterne_filer_liste, function(ext_sti) {
+      if (file.exists(ext_sti)) {
+        return(ext_sti)
+      } else if (dir.exists(dirname(ext_sti))) {
+        return(lag_versjonert_filsti(ext_sti, versjon = "siste"))
+      } else {
+        stop("Fant ikke ekstern fil: ", ext_sti, call. = FALSE)
+      }
+    })
+  }
   
   # Itererer over hver filsti
   updated_filstier <- purrr::map(filstier_liste, function(filsti) {
     
     metadata <- arrow::open_dataset(filsti)$metadata
     
-    # Sjekker først om finn_versjon er FALSE eller versjon 1 skal opprettes
+    # Sjekker først om versjon 1 skal opprettes
     if (finn_versjon(lag_versjonert_filsti(filsti, versjon = "ny")) == 1) {
+      ny_filsti <- lag_versjonert_filsti(filsti, versjon = "ny")
       
       if (length(metadata$geo) == 0) {
         data <- arrow::read_parquet(filsti)
-        arrow::write_parquet(data, lag_versjonert_filsti(filsti, versjon = "ny"))
+        arrow::write_parquet(data, ny_filsti)
       } else {
         data <- arrow::open_dataset(filsti) %>%
           read_sf_dataset()
-        st_write_parquet(obj = data, dsn = lag_versjonert_filsti(filsti, versjon = "ny"))  # OBS: fjern fellesr
+        st_write_parquet(obj = data, dsn = ny_filsti)
       }
       
+      # Slett v0-fil (eller uversjonert arbeidsfil) når v1 er opprettet
+      if (filsti != ny_filsti && file.exists(filsti)) {
+        file.remove(filsti)
+      }
       
       # Hvis versjon 1 opprettes, returner stien til den nye versjonen
       return(lag_versjonert_filsti(filsti, versjon = "siste"))
@@ -784,21 +839,32 @@ versjoner_filer <- function(filstier,
     
     # Sjekker om det er en endring for denne filstien
     if (sjekk_endring(filsti = filsti)) {
+      ny_filsti <- lag_versjonert_filsti(filsti, versjon = "ny")
       
       if (length(metadata$geo) == 0) {
         data <- arrow::read_parquet(filsti)
-        arrow::write_parquet(data, lag_versjonert_filsti(filsti, versjon = "ny"))
+        arrow::write_parquet(data, ny_filsti)
       } else {
         data <- arrow::open_dataset(filsti) %>%
           read_sf_dataset()
-        st_write_parquet(obj = data, dsn = lag_versjonert_filsti(filsti, versjon = "ny"))  # OBS: fjern fellesr
+        st_write_parquet(obj = data, dsn = ny_filsti)
+      }
+      
+      siste_filsti <- lag_versjonert_filsti(filsti, versjon = "siste")
+      if (filsti != siste_filsti && file.exists(filsti)) {
+        file.remove(filsti)
       }
       
       # Hvis det er en endring, oppdater filstien med ny versjon
-      return(lag_versjonert_filsti(filsti, versjon = "siste"))
+      return(siste_filsti)
     } else {
+      siste_filsti <- lag_versjonert_filsti(filsti, versjon = "siste")
+      if (filsti != siste_filsti && file.exists(filsti)) {
+        file.remove(filsti)
+      }
+      
       # Hvis det ikke er noen endring, returner stien til siste versjon
-      return(lag_versjonert_filsti(filsti, versjon = "siste"))
+      return(siste_filsti)
     }
   })
   
@@ -808,7 +874,8 @@ versjoner_filer <- function(filstier,
   logg_kjoring(resultat = updated_filstier,
                logg_fil = logg_fil,
                arbeidsmappe = arbeidsmappe,
-               periode = as.character(periode))
+               periode = as.character(periode),
+               eksterne_filer = eksterne_filer_liste)
   
   return(updated_filstier)
 }
