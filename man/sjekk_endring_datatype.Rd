@@ -9,6 +9,10 @@ sjekk_endring_datatype(filsti, versjon_1 = "uversjonert", versjon_2 = "siste")
 \arguments{
 \item{filsti}{En karakterstreng som representerer filstien til den nyeste versjonen av filen.
 Funksjonen finner selv den siste versjonerte filen ved å bruke \code{\link{lag_versjonert_filsti}}.}
+
+\item{versjon_1}{Tekststreng som angir første versjon i \code{\link{lag_versjonert_filsti}}. Standard er \code{"uversjonert"}.}
+
+\item{versjon_2}{Tekststreng som angir andre versjon i \code{\link{lag_versjonert_filsti}}. Standard er \code{"siste"}.}
 }
 \value{
 Funksjonen returnerer en logisk verdi:

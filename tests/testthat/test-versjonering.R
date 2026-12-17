@@ -131,7 +131,99 @@ test_that("finn_versjon fungerer", {
 
 })
 
-test_that("v0 slettes når v1 opprettes og eksterne_filer logges i versjoner_filer", {
+test_that("versjoner_filer oppretter v1, beholder kildefil som default, hopper over uendret fil og lager v2 ved endring", {
+
+  rask_dir <- file.path(test_dir, "rask_test")
+  dir.create(rask_dir, recursive = TRUE)
+
+  filsti <- file.path(rask_dir, "eksempel_p2025.parquet")
+  df1 <- data.frame(
+    id = c("a", "b", "c"),
+    verdi = c(10.0, 20.5, 30.0),
+    stringsAsFactors = FALSE
+  )
+  arrow::write_parquet(df1, filsti)
+
+  env <- new.env(parent = emptyenv())
+  env$eksempel_filsti <- filsti
+
+  # 1. Første kjøring skal opprette _v1.parquet og beholde kildefilen (slett_kilde = FALSE som default)
+  res1 <- versjoner_filer(
+    filstier = "eksempel_filsti",
+    arbeidsmappe = rask_dir,
+    periode = 2025,
+    envir = env
+  )
+  expect_equal(basename(res1$eksempel_filsti), "eksempel_p2025_v1.parquet")
+  expect_true(file.exists(res1$eksempel_filsti))
+  expect_true(file.exists(filsti))
+  expect_false(sjekk_endring(filsti))
+
+  # 2. Andre kjøring uten endring skal beholde _v1.parquet
+  res2 <- versjoner_filer(
+    filstier = "eksempel_filsti",
+    arbeidsmappe = rask_dir,
+    periode = 2025,
+    envir = env
+  )
+  expect_equal(basename(res2$eksempel_filsti), "eksempel_p2025_v1.parquet")
+
+  # 3. Endring i tekstverdi (samme dimensjon, datatype og numerisk sum) skal gi _v2.parquet
+  df2 <- df1
+  df2$id[2] <- "b_endret"
+  arrow::write_parquet(df2, filsti)
+  expect_true(sjekk_endring(filsti))
+
+  res3 <- versjoner_filer(
+    filstier = "eksempel_filsti",
+    arbeidsmappe = rask_dir,
+    periode = 2025,
+    envir = env
+  )
+  expect_equal(basename(res3$eksempel_filsti), "eksempel_p2025_v2.parquet")
+  expect_true(file.exists(res3$eksempel_filsti))
+
+  # 4. Endring i radantall skal fanges opp
+  df3 <- rbind(df2, data.frame(id = "d", verdi = 5.0, stringsAsFactors = FALSE))
+  arrow::write_parquet(df3, filsti)
+  expect_true(sjekk_endring(filsti))
+
+})
+
+test_that("versjoner_filer bevarer GeoParquet-metadata for sf-objekter", {
+
+  sf_dir <- file.path(test_dir, "sf_test")
+  dir.create(sf_dir, recursive = TRUE)
+
+  sf_filsti <- file.path(sf_dir, "kart_p2025.parquet")
+  pts <- sf::st_as_sf(
+    data.frame(id = 1:2, x = c(260000, 270000), y = c(6650000, 6660000)),
+    coords = c("x", "y"),
+    crs = 25833
+  )
+  st_write_parquet(obj = pts, dsn = sf_filsti)
+
+  env <- new.env(parent = emptyenv())
+  env$sf_filsti <- sf_filsti
+
+  res1 <- versjoner_filer(
+    filstier = "sf_filsti",
+    arbeidsmappe = sf_dir,
+    periode = 2025,
+    envir = env
+  )
+  expect_equal(basename(res1$sf_filsti), "kart_p2025_v1.parquet")
+  expect_false(sjekk_endring(sf_filsti))
+
+  # Sjekk at den versjonerte filen fortsatt kan leses som sf med GeoParquet-metadata
+  pts_lest <- arrow::open_dataset(res1$sf_filsti) %>%
+    read_sf_dataset()
+  expect_s3_class(pts_lest, "sf")
+  expect_equal(nrow(pts_lest), 2L)
+
+})
+
+test_that("v0 slettes når slett_kilde = TRUE og eksterne_filer logges i versjoner_filer", {
 
   v0_dir <- file.path(test_dir, "v0_test")
   dir.create(v0_dir, recursive = TRUE)
@@ -154,7 +246,8 @@ test_that("v0 slettes når v1 opprettes og eksterne_filer logges i versjoner_fil
     filstier = "min_fil_v0",
     arbeidsmappe = v0_dir,
     periode = "2026",
-    eksterne_filer = c(ekstern_inndata = ekstern_sti)
+    eksterne_filer = c(ekstern_inndata = ekstern_sti),
+    slett_kilde = TRUE
   )
 
   # v1 skal være opprettet og v0 skal være slettet
@@ -173,7 +266,8 @@ test_that("v0 slettes når v1 opprettes og eksterne_filer logges i versjoner_fil
     filstier = "min_fil_v0",
     arbeidsmappe = v0_dir,
     periode = "2026",
-    eksterne_filer = c(ekstern_inndata = ekstern_sti)
+    eksterne_filer = c(ekstern_inndata = ekstern_sti),
+    slett_kilde = TRUE
   )
   expect_equal(basename(res2$min_fil_v0), "egen_utdata_v2.parquet")
   expect_true(file.exists(res2$min_fil_v0))

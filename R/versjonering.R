@@ -351,6 +351,8 @@ sjekk_endring_rader_kolonner <- function(filsti,
 #'
 #' @param filsti En karakterstreng som representerer filstien til den nyeste versjonen av filen.
 #' Funksjonen finner selv den siste versjonerte filen ved å bruke \code{\link{lag_versjonert_filsti}}.
+#' @param versjon_1 Tekststreng som angir første versjon i \code{\link{lag_versjonert_filsti}}. Standard er `"uversjonert"`.
+#' @param versjon_2 Tekststreng som angir andre versjon i \code{\link{lag_versjonert_filsti}}. Standard er `"siste"`.
 #'
 #' @details
 #' Funksjonen åpner den siste versjonerte filen i en gitt sti ved hjelp av \code{\link{lag_versjonert_filsti}} og sammenligner
@@ -373,47 +375,38 @@ sjekk_endring_rader_kolonner <- function(filsti,
 #' @export
 sjekk_endring_datatype <- function(filsti,
                                    versjon_1 = "uversjonert",
-                                   versjon_2 = "siste"){
+                                   versjon_2 = "siste") {
   
-  # Hent datatyper fra siste versjonerte fil
-  data_siste <- arrow::open_dataset(lag_versjonert_filsti(filsti, versjon_2))$schema
-  kolonnenavn_siste <- data_siste$names
-  kolonne_datatyper_siste <- sapply(data_siste$fields, function(x) x$type$ToString())
-  datatyper_siste <- data.frame(Kolonne = kolonnenavn_siste, Datatype = kolonne_datatyper_siste)
+  ds_1 <- arrow::open_dataset(lag_versjonert_filsti(filsti, versjon_1))
+  ds_2 <- arrow::open_dataset(lag_versjonert_filsti(filsti, versjon_2))
   
-  # Hent datatyper fra ny fil
-  data_ny <- arrow::open_dataset(lag_versjonert_filsti(filsti, versjon_1))$schema
-  kolonnenavn_ny <- data_ny$names
-  kolonne_datatyper_ny <- sapply(data_ny$fields, function(x) x$type$ToString())
-  datatyper_ny <- data.frame(Kolonne = kolonnenavn_ny, Datatype = kolonne_datatyper_ny)
+  felles_kol <- intersect(ds_1$schema$names, ds_2$schema$names)
+  typer_1 <- stats::setNames(
+    vapply(felles_kol, function(k) ds_1$schema$GetFieldByName(k)$type$ToString(), character(1)),
+    felles_kol
+  )
+  typer_2 <- stats::setNames(
+    vapply(felles_kol, function(k) ds_2$schema$GetFieldByName(k)$type$ToString(), character(1)),
+    felles_kol
+  )
   
-  # Sammenlign datatyper mellom siste og ny fil
-  sammenligning_diff <- merge(datatyper_siste, datatyper_ny, by = "Kolonne", suffixes = c("_siste", "_ny")) %>%
-    filter(Datatype_siste != Datatype_ny)
-  
-  # Sjekk om det er forskjeller i datatypene
-  if (nrow(sammenligning_diff) > 0){
-    endring_datatype <- TRUE
-  } else {
-    endring_datatype <- FALSE
-  }
-  
-  return(endring_datatype)
+  !identical(typer_1, typer_2)
 }
 
 #' Sjekk for endringer i sum for numeriske kolonner mellom siste og nyeste versjon av en fil
 #'
-#' Denne funksjonen sjekker om det har skjedd noen endringer i summene av de numeriske kolonnene mellom den siste versjonerte filen med en ny fil for å se om det har skjedd endringer i dataene.
-#' Funksjonen sammenligner datasett ved å beregne summen av numeriske kolonner i hvert sett, og deretter sjekke om det finnes forskjeller.
+#' Denne funksjonen sjekker om det har skjedd noen endringer i summene av de numeriske kolonnene mellom den siste versjonerte filen og en ny fil for å se om det har skjedd endringer i dataene.
+#' Funksjonen sammenligner datasett ved å beregne summen av numeriske kolonner direkte i Arrow C++, og deretter sjekke om det finnes forskjeller.
 #'
-#' @param filsti En tekststreng som spesifiserer filstien til den nye datasetten som skal sammenlignes.
+#' @param filsti En tekststreng som spesifiserer filstien til det nye datasettet som skal sammenlignes.
 #' Funksjonen forventer at det finnes en tidligere versjonert fil på samme plassering.
+#' @param versjon_1 Tekststreng som angir første versjon i \code{\link{lag_versjonert_filsti}}. Standard er `"uversjonert"`.
+#' @param versjon_2 Tekststreng som angir andre versjon i \code{\link{lag_versjonert_filsti}}. Standard er `"siste"`.
 #'
 #' @return En logisk verdi (\code{TRUE} eller \code{FALSE}). Returnerer \code{TRUE} hvis det er endringer i summen av numeriske kolonner mellom de to datasettene, og \code{FALSE} hvis det ikke er noen endringer.
 #'
-#' @details Funksjonen benytter seg av Arrow-pakken for å åpne datasettene med lazy loading og arsenal-pakken for å sammenligne dataene.
-#' Den håndterer kolonner som er numeriske (int eller float) og summerer disse før sammenligning.
-#' Dersom det er noen forskjeller i summene mellom de to datasettene, returnerer funksjonen \code{TRUE}.
+#' @details Funksjonen kopierer filene sekvensielt til lokal midlertidig fil for å unngå trege tilfeldige lesinger over GCS FUSE, leser dem som Arrow-tabeller i C++ (\code{as_data_frame = FALSE}) og summerer alle numeriske kolonner (\code{int8}--\code{int64}, \code{uint8}--\code{uint64}, \code{float}, \code{double}) med \code{arrow::call_function("sum", ...)}.
+#' Dersom det er noen forskjeller i summene utover numerisk toleranse (\code{.Machine$double.eps^0.5}), returnerer funksjonen \code{TRUE}.
 #'
 #' @import arrow dplyr arsenal
 #'
@@ -428,60 +421,48 @@ sjekk_endring_sum <- function(filsti,
                               versjon_1 = "uversjonert",
                               versjon_2 = "siste") {
   
-  # Åpne datasettene med lazy loading
-  data_siste <- arrow::open_dataset(lag_versjonert_filsti(filsti, versjon_2))
-  data_ny <- arrow::open_dataset(lag_versjonert_filsti(filsti, versjon_1))
+  fil_1 <- lag_versjonert_filsti(filsti, versjon_1)
+  fil_2 <- lag_versjonert_filsti(filsti, versjon_2)
   
-  # Funksjon for å sjekke om en kolonne er numerisk (integer eller float/double)
-  is_numeric_column <- function(dataset, column_name) {
-    column_type <- dataset$schema$GetFieldByName(column_name)$type$ToString()  # Konverter til streng
-    column_type %in% c("int32", "int64", "float", "double")
+  tmp_1 <- tempfile(pattern = "versjon_sum_1_", fileext = ".parquet")
+  tmp_2 <- tempfile(pattern = "versjon_sum_2_", fileext = ".parquet")
+  on.exit({
+    unlink(c(tmp_1, tmp_2))
+    if (exists("t_1", inherits = FALSE)) rm(t_1)
+    if (exists("t_2", inherits = FALSE)) rm(t_2)
+    gc(FALSE)
+  })
+  file.copy(from = fil_1, to = tmp_1, overwrite = TRUE)
+  file.copy(from = fil_2, to = tmp_2, overwrite = TRUE)
+  
+  if (isTRUE(file.size(tmp_1) == file.size(tmp_2)) &&
+      identical(unname(tools::md5sum(tmp_1)), unname(tools::md5sum(tmp_2)))) {
+    return(FALSE)
   }
   
-  # Få kolonnenavn fra datasettene
-  columns_siste <- data_siste$schema$names
-  columns_ny <- data_ny$schema$names
+  t_1 <- arrow::read_parquet(tmp_1, as_data_frame = FALSE)
+  t_2 <- arrow::read_parquet(tmp_2, as_data_frame = FALSE)
   
-  # Filtrer kolonner som er numeriske for data_siste og data_ny
-  numeric_columns_siste <- columns_siste[sapply(columns_siste, function(col) is_numeric_column(data_siste, col))]
-  numeric_columns_ny <- columns_ny[sapply(columns_ny, function(col) is_numeric_column(data_ny, col))]
+  num_typer <- c("int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "float", "double")
+  kol_1 <- t_1$schema$names
+  kol_2 <- t_2$schema$names
+  num_kol_1 <- kol_1[vapply(kol_1, function(k) t_1$schema$GetFieldByName(k)$type$ToString() %in% num_typer, logical(1))]
+  num_kol_2 <- kol_2[vapply(kol_2, function(k) t_2$schema$GetFieldByName(k)$type$ToString() %in% num_typer, logical(1))]
   
-  # Dynamisk bygge summarize for data_siste
-  summarized_siste <- data_siste %>%
-    summarize(across(all_of(numeric_columns_siste), ~ sum(.x, na.rm = TRUE)))
-  
-  # Dynamisk bygge summarize for data_ny
-  summarized_ny <- data_ny %>%
-    summarize(across(all_of(numeric_columns_ny), ~ sum(.x, na.rm = TRUE)))
-  
-  # Samle resultatene inn i minnet med collect()
-  resultat_siste <- summarized_siste %>% collect()
-  resultat_ny <- summarized_ny %>% collect()
-  
-  
-  
-  
-  # Sammenlign dataene mellom siste og ny fil
-  # comparison <- arsenal::comparedf(resultat_siste, resultat_ny, by = NULL)
-  comparison <- all.equal(resultat_siste, resultat_ny, tolerance = .Machine$double.eps^0.5)
-  
-  # forskjeller <- summary(comparison)$diffs.table
-  
-  # # Sjekk om det er forskjeller i dataene
-  # if (nrow(forskjeller) > 0){
-  #   endring_sum <- TRUE
-  # } else {
-  #   endring_sum <- FALSE
-  # }
-  
-  if (any(comparison == TRUE)){
-    endring_sum <- FALSE
-  } else {
-    endring_sum <- TRUE
-    
+  if (!identical(num_kol_1, num_kol_2)) {
+    return(TRUE)
   }
   
-  return(endring_sum)
+  tol <- .Machine$double.eps^0.5
+  for (kol in num_kol_1) {
+    s_1 <- as.numeric(arrow::call_function("sum", t_1[[kol]])$as_vector())
+    s_2 <- as.numeric(arrow::call_function("sum", t_2[[kol]])$as_vector())
+    if (!isTRUE(all.equal(s_2, s_1, tolerance = tol))) {
+      return(TRUE)
+    }
+  }
+  
+  FALSE
 }
 
 
@@ -491,11 +472,14 @@ sjekk_endring_sum <- function(filsti,
 #'
 #' @param filsti En karakterstreng som representerer filstien til den nyeste versjonen av filen.
 #' Funksjonen finner selv den siste versjonerte filen ved å bruke \code{\link{lag_versjonert_filsti}}.
+#' @param versjon_1 Tekststreng som angir første versjon i \code{\link{lag_versjonert_filsti}}. Standard er `"uversjonert"`.
+#' @param versjon_2 Tekststreng som angir andre versjon i \code{\link{lag_versjonert_filsti}}. Standard er `"siste"`.
 #'
 #' @details
-#' Funksjonen bruker \code{\link{dplyr::anti_join}} for å sammenligne verdiene i den siste versjonerte filen med den nye filen.
-#' Den sjekker om det finnes rader som er forskjellige mellom de to datasettene. Hvis det finnes forskjeller, returnerer funksjonen `TRUE`.
-#' Hvis ingen forskjeller oppdages, returneres `FALSE`.
+#' Funksjonen sjekker først om filene er byte-identiske via filstørrelse og \code{tools::md5sum()}.
+#' Dersom de ikke er byte-identiske, leses begge filene som Arrow-tabeller i C++ (\code{as_data_frame = FALSE}) uten å konvertere til R \code{data.frame} eller \code{sf},
+#' og kolonnevise verdier sammenlignes med \code{Equals()} (med numerisk toleranse \code{.Machine$double.eps^0.5} for flyttallskolonner).
+#' Hvis det finnes forskjeller, returnerer funksjonen `TRUE`. Hvis ingen forskjeller oppdages, returneres `FALSE`.
 #'
 #' @return Funksjonen returnerer en logisk verdi:
 #' \itemize{
@@ -512,58 +496,74 @@ sjekk_endring_sum <- function(filsti,
 #' @export
 sjekk_endring_verdier <- function(filsti,
                                   versjon_1 = "uversjonert",
-                                  versjon_2 = "siste"){
+                                  versjon_2 = "siste") {
   
-  # Hent data fra siste versjonerte fil og ny fil
-  # data_siste <- arrow::read_parquet(lag_versjonert_filsti(filsti, versjon_2))
-  # data_ny <- arrow::read_parquet(lag_versjonert_filsti(filsti, versjon_1))
+  fil_1 <- lag_versjonert_filsti(filsti, versjon_1)
+  fil_2 <- lag_versjonert_filsti(filsti, versjon_2)
   
-  metadata <- arrow::open_dataset(filsti)$metadata
+  tmp_1 <- tempfile(pattern = "versjon_verdier_1_", fileext = ".parquet")
+  tmp_2 <- tempfile(pattern = "versjon_verdier_2_", fileext = ".parquet")
+  on.exit({
+    unlink(c(tmp_1, tmp_2))
+    if (exists("t_1", inherits = FALSE)) rm(t_1)
+    if (exists("t_2", inherits = FALSE)) rm(t_2)
+    gc(FALSE)
+  })
+  file.copy(from = fil_1, to = tmp_1, overwrite = TRUE)
+  file.copy(from = fil_2, to = tmp_2, overwrite = TRUE)
   
-  if (length(metadata$geo) == 0) {
-    data_siste <- arrow::read_parquet(lag_versjonert_filsti(filsti, versjon_2))
-    data_ny <- arrow::read_parquet(lag_versjonert_filsti(filsti, versjon_1))
-  } else {
-    data_siste <- arrow::open_dataset(lag_versjonert_filsti(filsti, versjon_2)) %>%
-      read_sf_dataset()
-    data_ny <- arrow::open_dataset(lag_versjonert_filsti(filsti, versjon_1)) %>%
-      read_sf_dataset()
+  if (isTRUE(file.size(tmp_1) == file.size(tmp_2)) &&
+      identical(unname(tools::md5sum(tmp_1)), unname(tools::md5sum(tmp_2)))) {
+    return(FALSE)
   }
   
-  # Sammenlign dataene mellom siste og ny fil
-  # comparison <- arsenal::comparedf(data_siste, data_ny, by = NULL)
-  comparison <- all.equal(data_siste, data_ny)
+  t_1 <- arrow::read_parquet(tmp_1, as_data_frame = FALSE)
+  t_2 <- arrow::read_parquet(tmp_2, as_data_frame = FALSE)
   
-  # forskjeller <- summary(comparison)$diffs.table
-  
-  # # Sjekk om det er forskjeller i dataene
-  # if (nrow(forskjeller) > 0){
-  #   endring_verdier <- TRUE
-  # } else {
-  #   endring_verdier <- FALSE
-  # }
-  
-  if (any(comparison == TRUE)){
-    endring_verdier <- FALSE
-  } else {
-    endring_verdier <- TRUE
-    
+  if (!identical(dim(t_1), dim(t_2))) {
+    return(TRUE)
   }
   
-  return(endring_verdier)
+  kol_1 <- t_1$schema$names
+  kol_2 <- t_2$schema$names
+  if (!identical(kol_1, kol_2)) {
+    return(TRUE)
+  }
+  
+  tol <- .Machine$double.eps^0.5
+  for (kol in kol_1) {
+    if (!t_1[[kol]]$Equals(t_2[[kol]])) {
+      kol_type <- t_1$schema$GetFieldByName(kol)$type$ToString()
+      if (kol_type %in% c("float", "double")) {
+        er_lik_num <- isTRUE(all.equal(
+          as.numeric(t_2[[kol]]$as_vector()),
+          as.numeric(t_1[[kol]]$as_vector()),
+          tolerance = tol
+        ))
+        if (er_lik_num) {
+          next
+        }
+      }
+      return(TRUE)
+    }
+  }
+  
+  FALSE
 }
 
 #' Sjekk for endringer i kolonner, datatyper eller verdier mellom siste og nyeste versjon av en fil
 #'
-#' Funksjonen sjekker om det har skjedd noen endringer i kolonner, datatyper eller verdier mellom den siste versjonerte filen og en ny fil.
-#' Den kombinerer tre separate sjekker: for kolonner, datatyper og verdier.
+#' Funksjonen sjekker om det har skjedd noen endringer i rader/kolonner, datatyper, numeriske kolonne-summer eller verdier mellom den siste versjonerte filen og en ny fil direkte i Arrow C++.
 #'
 #' @param filsti En karakterstreng som representerer filstien til den nyeste versjonen av filen.
 #' Funksjonen finner selv den siste versjonerte filen ved å bruke \code{\link{lag_versjonert_filsti}}.
+#' @param versjon_1 Tekststreng som angir første versjon i \code{\link{lag_versjonert_filsti}}. Standard er `"uversjonert"`.
+#' @param versjon_2 Tekststreng som angir andre versjon i \code{\link{lag_versjonert_filsti}}. Standard er `"siste"`.
 #'
 #' @details
-#' Funksjonen kombinerer sjekker fra \code{\link{sjekk_endring_rader_kolonner}}, \code{\link{sjekk_endring_datatype}}, og \code{\link{sjekk_endring_verdier}}.
-#' Den sjekker først om det har skjedd endringer i kolonnene, deretter i datatypene, og til slutt om det har skjedd endringer i verdiene mellom filene.
+#' Funksjonen sammenligner to versjoner av en Parquet-fil (`versjon_1` og `versjon_2`) ved først å sjekke Parquet-footeren (\code{arrow::open_dataset()}) for antall rader, antall kolonner, kolonnenavn og Arrow-datatyper uten å lese hele filen over FUSE.
+#' Deretter kopieres filene sekvensielt til lokal midlertidig fil før det utføres en hurtigsjekk på om filene er byte-identiske på disk (\code{tools::md5sum()}).
+#' Dersom filene ikke er byte-identiske, leses de som Arrow-tabeller i C++ (\code{as_data_frame = FALSE}) uten å konvertere til R \code{data.frame} eller \code{sf}, og numeriske kolonne-summer samt kolonnevise verdier (\code{Equals()}, med numerisk toleranse \code{.Machine$double.eps^0.5} for flyttallskolonner) kontrolleres.
 #' Hvis det oppdages en endring på noen av disse områdene, returnerer funksjonen `TRUE`. Hvis ingen endringer oppdages, returneres `FALSE`.
 #'
 #' @return Funksjonen returnerer en logisk verdi:
@@ -581,50 +581,96 @@ sjekk_endring_verdier <- function(filsti,
 #' @export
 sjekk_endring <- function(filsti,
                           versjon_1 = "uversjonert",
-                          versjon_2 = "siste"){
+                          versjon_2 = "siste") {
   
-  endring_rader_kolonner <- sjekk_endring_rader_kolonner(filsti = filsti,
-                                                         versjon_1 = versjon_1,
-                                                         versjon_2 = versjon_2)
+  fil_1 <- lag_versjonert_filsti(filsti, versjon_1)
+  fil_2 <- lag_versjonert_filsti(filsti, versjon_2)
   
-  if (endring_rader_kolonner == TRUE){
-    endring <- TRUE
+  # Sjekk først Parquet-footer (rader, kolonner og skjema) uten å lese hele filen over FUSE
+  ds_1 <- arrow::open_dataset(fil_1)
+  ds_2 <- arrow::open_dataset(fil_2)
+  
+  if (!identical(dim(ds_1), dim(ds_2))) {
     print(glue::glue("Endring i rader og/eller kolonner: {filsti}"))
-    return(endring)  # Avslutt funksjonen uten feilmelding hvis kolonner har endret seg
+    return(TRUE)
   }
   
-  endring_datatype <- sjekk_endring_datatype(filsti = filsti,
-                                             versjon_1 = versjon_1,
-                                             versjon_2 = versjon_2)
+  kol_1 <- ds_1$schema$names
+  kol_2 <- ds_2$schema$names
+  if (length(kol_1) != length(kol_2) || !identical(sort(kol_1), sort(kol_2))) {
+    print(glue::glue("Endring i rader og/eller kolonner: {filsti}"))
+    return(TRUE)
+  }
   
-  if (endring_datatype == TRUE){
-    endring <- TRUE
+  typer_1 <- stats::setNames(
+    vapply(kol_1, function(k) ds_1$schema$GetFieldByName(k)$type$ToString(), character(1)),
+    kol_1
+  )
+  typer_2 <- stats::setNames(
+    vapply(kol_1, function(k) ds_2$schema$GetFieldByName(k)$type$ToString(), character(1)),
+    kol_1
+  )
+  if (!identical(typer_1, typer_2)) {
     print(glue::glue("Endring i datatyper: {filsti}"))
-    return(endring)  # Avslutt funksjonen uten feilmelding hvis datatyper har endret seg
+    return(TRUE)
   }
   
-  endring_sum <- sjekk_endring_sum(filsti = filsti,
-                                   versjon_1 = versjon_1,
-                                   versjon_2 = versjon_2)
+  # Kopier sekvensielt til lokal temp-fil før Arrow-innlesing for å unngå trege random-reads på GCS FUSE
+  tmp_1 <- tempfile(pattern = "versjon_1_", fileext = ".parquet")
+  tmp_2 <- tempfile(pattern = "versjon_2_", fileext = ".parquet")
+  on.exit({
+    unlink(c(tmp_1, tmp_2))
+    if (exists("t_1", inherits = FALSE)) rm(t_1)
+    if (exists("t_2", inherits = FALSE)) rm(t_2)
+    gc(FALSE)
+  })
+  file.copy(from = fil_1, to = tmp_1, overwrite = TRUE)
+  file.copy(from = fil_2, to = tmp_2, overwrite = TRUE)
   
-  if (endring_sum == TRUE){
-    endring <- TRUE
-    print(glue::glue("Endring i summen til numeriske kolonner for: {filsti}"))
-    return(endring)  # Avslutt funksjonen uten feilmelding hvis datatyper har endret seg
+  if (isTRUE(file.size(tmp_1) == file.size(tmp_2)) &&
+      identical(unname(tools::md5sum(tmp_1)), unname(tools::md5sum(tmp_2)))) {
+    return(FALSE)
   }
   
-  endring_verdier <- sjekk_endring_verdier(filsti = filsti,
-                                           versjon_1 = versjon_1,
-                                           versjon_2 = versjon_2)
+  t_1 <- arrow::read_parquet(tmp_1, as_data_frame = FALSE)
+  t_2 <- arrow::read_parquet(tmp_2, as_data_frame = FALSE)
   
-  if (endring_verdier == TRUE){
-    endring <- TRUE
+  num_typer <- c("int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "float", "double")
+  num_kol <- kol_1[typer_1 %in% num_typer]
+  tol <- .Machine$double.eps^0.5
+  
+  for (kol in num_kol) {
+    s_1 <- as.numeric(arrow::call_function("sum", t_1[[kol]])$as_vector())
+    s_2 <- as.numeric(arrow::call_function("sum", t_2[[kol]])$as_vector())
+    if (!isTRUE(all.equal(s_2, s_1, tolerance = tol))) {
+      print(glue::glue("Endring i summen til numeriske kolonner for: {filsti}"))
+      return(TRUE)
+    }
+  }
+  
+  if (!identical(kol_1, kol_2)) {
     print(glue::glue("Endring i verdier for: {filsti}"))
-    return(endring)  # Avslutt funksjonen uten feilmelding hvis verdier har endret seg
-  } else {
-    endring <- FALSE
-    return(endring)  # Returner FALSE hvis ingen endringer er oppdaget
+    return(TRUE)
   }
+  
+  for (kol in kol_1) {
+    if (!t_1[[kol]]$Equals(t_2[[kol]])) {
+      if (typer_1[[kol]] %in% c("float", "double")) {
+        er_lik_num <- isTRUE(all.equal(
+          as.numeric(t_2[[kol]]$as_vector()),
+          as.numeric(t_1[[kol]]$as_vector()),
+          tolerance = tol
+        ))
+        if (er_lik_num) {
+          next
+        }
+      }
+      print(glue::glue("Endring i verdier for: {filsti}"))
+      return(TRUE)
+    }
+  }
+  
+  FALSE
 }
 
 
@@ -742,20 +788,23 @@ logg_kjoring <- function(resultat,
 #' versjonerte filer og kjøringsattributter som `kjoring_id` og `dato_tid` i en egen loggfil.
 #'
 #' @param filstier En karaktervektor som inneholder navnene på filstier som skal versjoneres.
-#' Funksjonen antar at filene er registrert som variable i det globale miljøet.
+#' Funksjonen henter variabelverdiene fra `envir` (standard er det globale miljøet).
 #' @param logg_fil Navnet på loggfilen der kjøringsinformasjon og versjonerte filer lagres. Standard er "versjonering_logg.json".
 #' @param arbeidsmappe Stien til arbeidsmappen der loggfilen lagres.
-#' @param periode En karakterstreng som spesifiserer tidsperioden for kjøringen (f.eks. "2025").
-#' @param eksterne_filer Valgfri karaktervektor eller navngitt liste med eksterne filstier (eller variabelnavn i globalt miljø)
+#' @param periode En karakterstreng eller et heltall som spesifiserer tidsperioden for kjøringen (f.eks. "2025").
+#' @param eksterne_filer Valgfri karaktervektor eller navngitt liste med eksterne filstier (eller variabelnavn i `envir`)
 #' som brukes i kjøringen og skal loggføres i `versjonering_logg.json` uten at filene skrives på nytt.
+#' @param slett_kilde Logisk verdi som angir om kildefilen (f.eks. en uversjonert arbeidsfil eller `_v0`-fil) skal slettes
+#' etter versjonering. Standard er `FALSE`.
+#' @param envir Miljøet der variabelnavnene i `filstier` (og eventuelt `eksterne_filer`) slås opp. Standard er `globalenv()`.
 #'
 #' @details
 #' Funksjonen itererer over en liste med filstier og sjekker først om en versjonert fil allerede eksisterer. Hvis det ikke finnes
-#' en versjonert fil opprettes versjon 1 (v1) automatisk, og en eventuell midlertidig `_v0`-fil (eller uversjonert arbeidsfil) slettes.
+#' en versjonert fil opprettes versjon 1 (v1) automatisk ved direkte filkopiering (\code{file.copy(..., overwrite = FALSE)}, som bevarer både skjema og eventuell GeoParquet-metadata).
 #' Dersom versjonerte filer allerede eksisterer sjekkes det om det har skjedd endringer
-#' i kolonner, datatyper eller verdier for hver fil (mot den siste versjonerte filen) ved hjelp av \code{\link{sjekk_endring}}. Hvis det er oppdaget endringer,
-#' vil funksjonen opprette en ny versjon av filen. Hvis ingen endringer oppdages, returneres stien til den siste versjonerte filen.
-#' En eventuell midlertidig `_v0`-fil slettes etter sammenligningen.
+#' i kolonner, datatyper, numeriske summer eller verdier for hver fil (mot den siste versjonerte filen) ved hjelp av \code{\link{sjekk_endring}}. Hvis det er oppdaget endringer,
+#' vil funksjonen opprette en ny versjon av filen med \code{file.copy()}. Hvis ingen endringer oppdages, returneres stien til den siste versjonerte filen.
+#' Dersom `slett_kilde = TRUE`, slettes kildefilen (f.eks. en midlertidig `_v0`-fil) etter at versjoneringen er fullført.
 #' Etter hver kjøring, oppdateres loggfilen med informasjon om hvilke versjoner av filene (inkludert eventuelle `eksterne_filer`) som har blitt brukt i kjøringen samt metadata om kjøringen
 #' (`kjoring_id` og `dato_tid`) ved hjelp av \code{\link{logg_kjoring}}.
 #'
@@ -773,23 +822,25 @@ versjoner_filer <- function(filstier,
                             logg_fil = "versjonering_logg.json",
                             arbeidsmappe,
                             periode,
-                            eksterne_filer = NULL) {
+                            eksterne_filer = NULL,
+                            slett_kilde = FALSE,
+                            envir = globalenv()) {
   
   # Lager liste med filstier
-  filstier_liste <- setNames(mget(filstier, envir = globalenv()), filstier)
+  filstier_liste <- stats::setNames(mget(filstier, envir = envir), filstier)
   
   # Håndter eventuelle eksterne filer (kun loggføring av versjon/filsti som brukes)
   eksterne_filer_liste <- NULL
   if (!is.null(eksterne_filer)) {
     if (is.character(eksterne_filer) && is.null(names(eksterne_filer)) &&
-        all(vapply(eksterne_filer, exists, logical(1), envir = globalenv()))) {
-      eksterne_filer_liste <- setNames(mget(eksterne_filer, envir = globalenv()), eksterne_filer)
+        all(vapply(eksterne_filer, exists, logical(1), envir = envir))) {
+      eksterne_filer_liste <- stats::setNames(mget(eksterne_filer, envir = envir), eksterne_filer)
     } else {
       eksterne_filer_liste <- as.list(eksterne_filer)
       for (idx in seq_along(eksterne_filer_liste)) {
         val <- eksterne_filer_liste[[idx]]
-        if (is.character(val) && length(val) == 1 && !file.exists(val) && exists(val, envir = globalenv())) {
-          eksterne_filer_liste[[idx]] <- get(val, envir = globalenv())
+        if (is.character(val) && length(val) == 1 && !file.exists(val) && exists(val, envir = envir)) {
+          eksterne_filer_liste[[idx]] <- get(val, envir = envir)
         }
       }
       if (is.null(names(eksterne_filer_liste))) {
@@ -810,62 +861,30 @@ versjoner_filer <- function(filstier,
     })
   }
   
+  skriv_ny_versjon <- function(filsti) {
+    ny_filsti <- lag_versjonert_filsti(filsti, versjon = "ny")
+    kopiert <- file.copy(from = filsti, to = ny_filsti, overwrite = FALSE)
+    if (!isTRUE(kopiert)) {
+      stop("Klarte ikke å opprette ny versjonert fil: ", ny_filsti)
+    }
+    lag_versjonert_filsti(filsti, versjon = "siste")
+  }
+  
   # Itererer over hver filsti
   updated_filstier <- purrr::map(filstier_liste, function(filsti) {
+    ny_versjon_nr <- finn_versjon(lag_versjonert_filsti(filsti, versjon = "ny"))
     
-    metadata <- arrow::open_dataset(filsti)$metadata
-    
-    # Sjekker først om versjon 1 skal opprettes
-    if (finn_versjon(lag_versjonert_filsti(filsti, versjon = "ny")) == 1) {
-      ny_filsti <- lag_versjonert_filsti(filsti, versjon = "ny")
-      
-      if (length(metadata$geo) == 0) {
-        data <- arrow::read_parquet(filsti)
-        arrow::write_parquet(data, ny_filsti)
-      } else {
-        data <- arrow::open_dataset(filsti) %>%
-          read_sf_dataset()
-        st_write_parquet(obj = data, dsn = ny_filsti)
-      }
-      
-      # Slett v0-fil (eller uversjonert arbeidsfil) når v1 er opprettet
-      if (filsti != ny_filsti && file.exists(filsti)) {
-        file.remove(filsti)
-      }
-      
-      # Hvis versjon 1 opprettes, returner stien til den nye versjonen
-      return(lag_versjonert_filsti(filsti, versjon = "siste"))
-    }
-    
-    # Sjekker om det er en endring for denne filstien
-    if (sjekk_endring(filsti = filsti)) {
-      ny_filsti <- lag_versjonert_filsti(filsti, versjon = "ny")
-      
-      if (length(metadata$geo) == 0) {
-        data <- arrow::read_parquet(filsti)
-        arrow::write_parquet(data, ny_filsti)
-      } else {
-        data <- arrow::open_dataset(filsti) %>%
-          read_sf_dataset()
-        st_write_parquet(obj = data, dsn = ny_filsti)
-      }
-      
-      siste_filsti <- lag_versjonert_filsti(filsti, versjon = "siste")
-      if (filsti != siste_filsti && file.exists(filsti)) {
-        file.remove(filsti)
-      }
-      
-      # Hvis det er en endring, oppdater filstien med ny versjon
-      return(siste_filsti)
+    if (ny_versjon_nr == 1 || sjekk_endring(filsti = filsti)) {
+      siste_filsti <- skriv_ny_versjon(filsti)
     } else {
       siste_filsti <- lag_versjonert_filsti(filsti, versjon = "siste")
-      if (filsti != siste_filsti && file.exists(filsti)) {
-        file.remove(filsti)
-      }
-      
-      # Hvis det ikke er noen endring, returner stien til siste versjon
-      return(siste_filsti)
     }
+    
+    if (isTRUE(slett_kilde) && filsti != siste_filsti && file.exists(filsti)) {
+      file.remove(filsti)
+    }
+    
+    return(siste_filsti)
   })
   
   # Beholder de originale navnene for filstiene

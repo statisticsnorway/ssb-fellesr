@@ -9,6 +9,10 @@ sjekk_endring(filsti, versjon_1 = "uversjonert", versjon_2 = "siste")
 \arguments{
 \item{filsti}{En karakterstreng som representerer filstien til den nyeste versjonen av filen.
 Funksjonen finner selv den siste versjonerte filen ved å bruke \code{\link{lag_versjonert_filsti}}.}
+
+\item{versjon_1}{Tekststreng som angir første versjon i \code{\link{lag_versjonert_filsti}}. Standard er \code{"uversjonert"}.}
+
+\item{versjon_2}{Tekststreng som angir andre versjon i \code{\link{lag_versjonert_filsti}}. Standard er \code{"siste"}.}
 }
 \value{
 Funksjonen returnerer en logisk verdi:
@@ -18,12 +22,12 @@ Funksjonen returnerer en logisk verdi:
 }
 }
 \description{
-Funksjonen sjekker om det har skjedd noen endringer i kolonner, datatyper eller verdier mellom den siste versjonerte filen og en ny fil.
-Den kombinerer tre separate sjekker: for kolonner, datatyper og verdier.
+Funksjonen sjekker om det har skjedd noen endringer i rader/kolonner, datatyper, numeriske kolonne-summer eller verdier mellom den siste versjonerte filen og en ny fil direkte i Arrow C++.
 }
 \details{
-Funksjonen kombinerer sjekker fra \code{\link{sjekk_endring_rader_kolonner}}, \code{\link{sjekk_endring_datatype}}, og \code{\link{sjekk_endring_verdier}}.
-Den sjekker først om det har skjedd endringer i kolonnene, deretter i datatypene, og til slutt om det har skjedd endringer i verdiene mellom filene.
+Funksjonen sammenligner to versjoner av en Parquet-fil (\code{versjon_1} og \code{versjon_2}) ved først å sjekke Parquet-footeren (\code{arrow::open_dataset()}) for antall rader, antall kolonner, kolonnenavn og Arrow-datatyper uten å lese hele filen over FUSE.
+Deretter kopieres filene sekvensielt til lokal midlertidig fil før det utføres en hurtigsjekk på om filene er byte-identiske på disk (\code{tools::md5sum()}).
+Dersom filene ikke er byte-identiske, leses de som Arrow-tabeller i C++ (\code{as_data_frame = FALSE}) uten å konvertere til R \code{data.frame} eller \code{sf}, og numeriske kolonne-summer samt kolonnevise verdier (\code{Equals()}, med numerisk toleranse \code{.Machine$double.eps^0.5} for flyttallskolonner) kontrolleres.
 Hvis det oppdages en endring på noen av disse områdene, returnerer funksjonen \code{TRUE}. Hvis ingen endringer oppdages, returneres \code{FALSE}.
 }
 \examples{

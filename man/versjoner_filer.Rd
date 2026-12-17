@@ -9,21 +9,28 @@ versjoner_filer(
   logg_fil = "versjonering_logg.json",
   arbeidsmappe,
   periode,
-  eksterne_filer = NULL
+  eksterne_filer = NULL,
+  slett_kilde = FALSE,
+  envir = globalenv()
 )
 }
 \arguments{
 \item{filstier}{En karaktervektor som inneholder navnene på filstier som skal versjoneres.
-Funksjonen antar at filene er registrert som variable i det globale miljøet.}
+Funksjonen henter variabelverdiene fra \code{envir} (standard er det globale miljøet).}
 
 \item{logg_fil}{Navnet på loggfilen der kjøringsinformasjon og versjonerte filer lagres. Standard er "versjonering_logg.json".}
 
 \item{arbeidsmappe}{Stien til arbeidsmappen der loggfilen lagres.}
 
-\item{periode}{En karakterstreng som spesifiserer tidsperioden for kjøringen (f.eks. "2025").}
+\item{periode}{En karakterstreng eller et heltall som spesifiserer tidsperioden for kjøringen (f.eks. "2025").}
 
-\item{eksterne_filer}{Valgfri karaktervektor eller navngitt liste med eksterne filstier (eller variabelnavn i globalt miljø)
+\item{eksterne_filer}{Valgfri karaktervektor eller navngitt liste med eksterne filstier (eller variabelnavn i \code{envir})
 som brukes i kjøringen og skal loggføres i \code{versjonering_logg.json} uten at filene skrives på nytt.}
+
+\item{slett_kilde}{Logisk verdi som angir om kildefilen (f.eks. en uversjonert arbeidsfil eller \verb{_v0}-fil) skal slettes
+etter versjonering. Standard er \code{FALSE}.}
+
+\item{envir}{Miljøet der variabelnavnene i \code{filstier} (og eventuelt \code{eksterne_filer}) slås opp. Standard er \code{globalenv()}.}
 }
 \value{
 En liste som inneholder filstiene til de siste versjonene av de versjonerte filene.
@@ -36,17 +43,19 @@ versjonerte filer og kjøringsattributter som \code{kjoring_id} og \code{dato_ti
 }
 \details{
 Funksjonen itererer over en liste med filstier og sjekker først om en versjonert fil allerede eksisterer. Hvis det ikke finnes
-en versjonert fil opprettes versjon 1 (v1) automatisk. Dersom versjonerte filer allerede eksisterer sjekkes det om det har skjedd endringer
-i kolonner, datatyper eller verdier for hver fil (mot den siste versjonerte filen) ved hjelp av \code{\link{sjekk_endring}}. Hvis det er oppdaget endringer,
-vil funksjonen opprette en ny versjon av filen. Hvis ingen endringer oppdages, returneres stien til den siste versjonerte filen.
-Etter hver kjøring, oppdateres loggfilen med informasjon om hvilke versjoner av filene som har blitt brukt i kjøringen samt metadata om kjøringen
+en versjonert fil opprettes versjon 1 (v1) automatisk ved direkte filkopiering (\code{file.copy(..., overwrite = FALSE)}, som bevarer både skjema og eventuell GeoParquet-metadata).
+Dersom versjonerte filer allerede eksisterer sjekkes det om det har skjedd endringer
+i kolonner, datatyper, numeriske summer eller verdier for hver fil (mot den siste versjonerte filen) ved hjelp av \code{\link{sjekk_endring}}. Hvis det er oppdaget endringer,
+vil funksjonen opprette en ny versjon av filen med \code{file.copy()}. Hvis ingen endringer oppdages, returneres stien til den siste versjonerte filen.
+Dersom \code{slett_kilde = TRUE}, slettes kildefilen (f.eks. en midlertidig \verb{_v0}-fil) etter at versjoneringen er fullført.
+Etter hver kjøring, oppdateres loggfilen med informasjon om hvilke versjoner av filene (inkludert eventuelle \code{eksterne_filer}) som har blitt brukt i kjøringen samt metadata om kjøringen
 (\code{kjoring_id} og \code{dato_tid}) ved hjelp av \code{\link{logg_kjoring}}.
 }
 \examples{
 \dontrun{
 # Lag versjonerte filstier for en liste med filnavn
 filstier <- c("filsti1", "filsti2")
-versjoner_filer(filstier)
+versjoner_filer(filstier, arbeidsmappe = "prosjekt", periode = "2025")
 
 }
 }

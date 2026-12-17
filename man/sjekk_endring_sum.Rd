@@ -7,20 +7,23 @@
 sjekk_endring_sum(filsti, versjon_1 = "uversjonert", versjon_2 = "siste")
 }
 \arguments{
-\item{filsti}{En tekststreng som spesifiserer filstien til den nye datasetten som skal sammenlignes.
+\item{filsti}{En tekststreng som spesifiserer filstien til det nye datasettet som skal sammenlignes.
 Funksjonen forventer at det finnes en tidligere versjonert fil på samme plassering.}
+
+\item{versjon_1}{Tekststreng som angir første versjon i \code{\link{lag_versjonert_filsti}}. Standard er \code{"uversjonert"}.}
+
+\item{versjon_2}{Tekststreng som angir andre versjon i \code{\link{lag_versjonert_filsti}}. Standard er \code{"siste"}.}
 }
 \value{
 En logisk verdi (\code{TRUE} eller \code{FALSE}). Returnerer \code{TRUE} hvis det er endringer i summen av numeriske kolonner mellom de to datasettene, og \code{FALSE} hvis det ikke er noen endringer.
 }
 \description{
-Denne funksjonen sjekker om det har skjedd noen endringer i summene av de numeriske kolonnene mellom den siste versjonerte filen med en ny fil for å se om det har skjedd endringer i dataene.
-Funksjonen sammenligner datasett ved å beregne summen av numeriske kolonner i hvert sett, og deretter sjekke om det finnes forskjeller.
+Denne funksjonen sjekker om det har skjedd noen endringer i summene av de numeriske kolonnene mellom den siste versjonerte filen og en ny fil for å se om det har skjedd endringer i dataene.
+Funksjonen sammenligner datasett ved å beregne summen av numeriske kolonner direkte i Arrow C++, og deretter sjekke om det finnes forskjeller.
 }
 \details{
-Funksjonen benytter seg av Arrow-pakken for å åpne datasettene med lazy loading og arsenal-pakken for å sammenligne dataene.
-Den håndterer kolonner som er numeriske (int eller float) og summerer disse før sammenligning.
-Dersom det er noen forskjeller i summene mellom de to datasettene, returnerer funksjonen \code{TRUE}.
+Funksjonen kopierer filene sekvensielt til lokal midlertidig fil for å unngå trege tilfeldige lesinger over GCS FUSE, leser dem som Arrow-tabeller i C++ (\code{as_data_frame = FALSE}) og summerer alle numeriske kolonner (\code{int8}--\code{int64}, \code{uint8}--\code{uint64}, \code{float}, \code{double}) med \code{arrow::call_function("sum", ...)}.
+Dersom det er noen forskjeller i summene utover numerisk toleranse (\code{.Machine$double.eps^0.5}), returnerer funksjonen \code{TRUE}.
 }
 \examples{
 \dontrun{

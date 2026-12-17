@@ -9,6 +9,10 @@ sjekk_endring_verdier(filsti, versjon_1 = "uversjonert", versjon_2 = "siste")
 \arguments{
 \item{filsti}{En karakterstreng som representerer filstien til den nyeste versjonen av filen.
 Funksjonen finner selv den siste versjonerte filen ved å bruke \code{\link{lag_versjonert_filsti}}.}
+
+\item{versjon_1}{Tekststreng som angir første versjon i \code{\link{lag_versjonert_filsti}}. Standard er \code{"uversjonert"}.}
+
+\item{versjon_2}{Tekststreng som angir andre versjon i \code{\link{lag_versjonert_filsti}}. Standard er \code{"siste"}.}
 }
 \value{
 Funksjonen returnerer en logisk verdi:
@@ -21,9 +25,10 @@ Funksjonen returnerer en logisk verdi:
 Funksjonen sammenligner innholdet (verdiene) i den siste versjonerte filen med en ny fil for å se om det har skjedd endringer i dataene.
 }
 \details{
-Funksjonen bruker \code{\link{dplyr::anti_join}} for å sammenligne verdiene i den siste versjonerte filen med den nye filen.
-Den sjekker om det finnes rader som er forskjellige mellom de to datasettene. Hvis det finnes forskjeller, returnerer funksjonen \code{TRUE}.
-Hvis ingen forskjeller oppdages, returneres \code{FALSE}.
+Funksjonen sjekker først om filene er byte-identiske via filstørrelse og \code{tools::md5sum()}.
+Dersom de ikke er byte-identiske, leses begge filene som Arrow-tabeller i C++ (\code{as_data_frame = FALSE}) uten å konvertere til R \code{data.frame} eller \code{sf},
+og kolonnevise verdier sammenlignes med \code{Equals()} (med numerisk toleranse \code{.Machine$double.eps^0.5} for flyttallskolonner).
+Hvis det finnes forskjeller, returnerer funksjonen \code{TRUE}. Hvis ingen forskjeller oppdages, returneres \code{FALSE}.
 }
 \examples{
 \dontrun{
