@@ -22,13 +22,18 @@ Pakken `fellesr` inneholder følgende funksjoner:
 + [Kjøre shiny og esquisse](https://statisticsnorway.github.io/ssb-fellesr/articles/vignette_shiny_ssb.html) (`runApp_ssb`, `runExample_ssb`, `esquisser_ssb`)
 
 #### DAPLA
-+ [Lese inn og skrive filer på DAPLA](https://statisticsnorway.github.io/ssb-fellesr/articles/vignette__DAPLA_jukseark.html) (`read_SSB`, `write_SSB`, `gcs_bucket`, `list.files`) 
++ [Datadoc og Vardef i R](https://statisticsnorway.github.io/ssb-fellesr/articles/vignette_datadoc.html) (`create_empty_datadoc`, `datadoc_variabeloversikt`, `add_value_labels` m.fl.)
++ Versjonering av filer (`versjoner_filer`, `lag_versjonert_filsti`, `finn_versjon`, `sjekk_endring` m.fl.)
++ [Oppstartsskript for RStudio i Dapla Lab](https://statisticsnorway.github.io/ssb-fellesr/articles/vignette_startup_rstudio_dapla_lab.html)
 + [Laste opp data til Statistikkbanken](https://statisticsnorway.github.io/ssb-fellesr/articles/vignette_statbank_lasting.html) (`statbank_lasting`)
 + [Kjøre shiny og esquisse](https://statisticsnorway.github.io/ssb-fellesr/articles/vignette_shiny_ssb.html) (`runApp_ssb`, `runExample_ssb`, `esquisser_ssb`)
++ [SSB format (`ssb_format`)](https://statisticsnorway.github.io/ssb-fellesr/articles/vignette_ssb_format.html) (`ssb_format`, `get_format`)
++ **Deprecated (utgått):** [Lese inn og skrive filer på Gamle Dapla](https://statisticsnorway.github.io/ssb-fellesr/articles/vignette__DAPLA_jukseark.html) (`read_SSB`, `write_SSB`, `gcs_bucket`, `gcs.list.files`, `gcs_list_objects`, `open_dataset` er **deprecated** siden `fellesr 0.3.0` – bruk vanlige R-funksjoner som `arrow::read_parquet()`, `arrow::write_parquet()` og `list.files()` direkte mot `/buckets/` på Dapla Lab)
 
-#### Visualisering
+#### Visualisering og pakkeutvikling
 + [SSB theme for ggplot](https://statisticsnorway.github.io/ssb-fellesr/articles/vignette_SSB_theme.html)
-+ [SSB fargepallet fra KLASS](https://statisticsnorway.github.io/ssb-fellesr/articles/vignette_SSB_fargepalett.html)
++ [SSB fargepalett fra KLASS](https://statisticsnorway.github.io/ssb-fellesr/articles/vignette_SSB_fargepalett.html)
++ [SSB mal for R-pakker](https://statisticsnorway.github.io/ssb-fellesr/articles/vignette_SSB_pakke.html)
 
 
 

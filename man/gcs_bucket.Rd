@@ -3,7 +3,7 @@
 \encoding{UTF-8}
 \name{gcs_bucket}
 \alias{gcs_bucket}
-\title{Funksjon for aa koble til Google Cloud Storage bucket med arrow}
+\title{Funksjon for aa koble til Google Cloud Storage bucket med arrow (Deprecated)}
 \usage{
 gcs_bucket(bucket)
 }
@@ -11,6 +11,7 @@ gcs_bucket(bucket)
 \item{bucket}{Full sti til Google Cloud Storage bucket.}
 }
 \description{
+\code{gcs_bucket} er utgaatt (deprecated) paa Dapla Lab, der boettene er montert lokalt under \code{/buckets/}.
 \code{gcs_bucket} er en hjelpefunksjon som kobler til en bucket paa Google Cloud Storage med pakken \code{arrow}. Autentiseringen skjer via access_token og expiration som er lagret som miljoevariabler i Jupyter paa DAPLA.
 }
 \examples{

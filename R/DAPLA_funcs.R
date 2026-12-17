@@ -26,8 +26,9 @@ env_check <- function() {
 
 
 
-#' Funksjon for aa koble til Google Cloud Storage bucket med arrow
+#' Funksjon for aa koble til Google Cloud Storage bucket med arrow (Deprecated)
 #'
+#' `gcs_bucket` er utgaatt (deprecated) paa Dapla Lab, der boettene er montert lokalt under `/buckets/`.
 #' `gcs_bucket` er en hjelpefunksjon som kobler til en bucket paa Google Cloud Storage med pakken `arrow`. Autentiseringen skjer via access_token og expiration som er lagret som miljoevariabler i Jupyter paa DAPLA.
 #'
 #' @param bucket Full sti til Google Cloud Storage bucket.
@@ -40,6 +41,11 @@ env_check <- function() {
 #'@encoding UTF-8
 
 gcs_bucket <- function(bucket) {
+
+  lifecycle::deprecate_warn(when = "0.3.0",
+                            what = "fellesr::gcs_bucket()",
+                            details = "På Dapla Lab er bøttene montert under /buckets/, og vanlige R-funksjoner bør brukes direkte.")
+
   if (Sys.getenv("DAPLA_REGION") == "BIP"){
     response <- httr::GET(Sys.getenv('LOCAL_USER_PATH'), httr::add_headers('Authorization' = paste0('token ', Sys.getenv("JUPYTERHUB_API_TOKEN"))))
     access_token <- httr::content(response)$exchanged_tokens$google$access_token

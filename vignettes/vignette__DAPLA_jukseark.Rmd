@@ -16,6 +16,8 @@ knitr::opts_chunk$set(
 )
 ```
 
+> **Merk (Deprecated):** Funksjonene `read_SSB()`, `write_SSB()`, `gcs_bucket()`, `gcs.list.files()`, `gcs_list_objects()` og `open_dataset()` i `fellesr` er **deprecated** (utgått) fra og med versjon 0.3.0. På **Dapla Lab** er bøttene montert i filsystemet under `/buckets/`, og du skal bruke vanlige R-funksjoner direkte mot filstiene (f.eks. `arrow::read_parquet()`, `arrow::write_parquet()`, `arrow::open_dataset()` og `list.files()`).
+
 Her finner du en oversikt over hvordan å lese inn data fra Google Cloud Storage (DAPLA) til R. Se under ["Reference"](https://statisticsnorway.github.io/fellesr/reference/index.html) for mer dokumentasjon av funksjonene.
 
 For å ta i bruk funksjonene i `fellesr` må du kalle biblioteket med:
