@@ -1,6 +1,6 @@
 # Fellesfunksjoner i R for SSB (`fellesr`)
 
-Her finner du en rekke funksjoner laget for å løse problemstillinger som er vanlige i SSB. Pakken kan installeres i et renv-miljø i Jupyterlab (på DAPLA og i prodsonen) og i RStudio Server (prodsonen). Følgende kode vil sette opp et `renv`-miljø og installere `fellesr`-pakken. Dette skal kun gjøres én gang per prosjekt. Les mer om hvordan å opprette et virtuelt miljø med `renv` i [Dapla-manualen](https://manual.dapla.ssb.no/jobbe-med-kode.html#r-og-renv)
+Her finner du en rekke funksjoner laget for å løse problemstillinger som er vanlige i SSB. Pakken kan installeres i et renv-miljø i RStudio Server og Jupyterlab (i Dapla Lab og på bakken). Følgende kode vil sette opp et `renv`-miljø og installere `fellesr`-pakken. Dette skal kun gjøres én gang per prosjekt. Les mer om hvordan å opprette et virtuelt miljø med `renv` i [Dapla-manualen](https://manual.dapla.ssb.no/jobbe-med-kode.html#r-og-renv)
 
 ```
 renv::init()
@@ -16,12 +16,7 @@ Se under «Articles» på **[fellesr nettsiden](https://statisticsnorway.github.
 
 Pakken `fellesr` inneholder følgende funksjoner:
 
-#### Produksjonssonen
-+ [Uttrekk fra Dynarev i R](https://statisticsnorway.github.io/ssb-fellesr/articles/vignette_dynarev_uttrekk.html) (`dynarev_uttrekk`)
-+ [Laste opp data til Statistikkbanken](https://statisticsnorway.github.io/ssb-fellesr/articles/vignette_statbank_lasting.html) (`statbank_lasting`)
-+ [Kjøre shiny og esquisse](https://statisticsnorway.github.io/ssb-fellesr/articles/vignette_shiny_ssb.html) (`runApp_ssb`, `runExample_ssb`, `esquisser_ssb`)
-
-#### DAPLA
+#### Dapla Lab
 + [Datadoc og Vardef i R](https://statisticsnorway.github.io/ssb-fellesr/articles/vignette_datadoc.html) (`create_empty_datadoc`, `datadoc_variabeloversikt`, `add_value_labels` m.fl.)
 + Versjonering av filer (`versjoner_filer`, `lag_versjonert_filsti`, `finn_versjon`, `sjekk_endring` m.fl.)
 + [Oppstartsskript for RStudio i Dapla Lab](https://statisticsnorway.github.io/ssb-fellesr/articles/vignette_startup_rstudio_dapla_lab.html)
@@ -29,6 +24,12 @@ Pakken `fellesr` inneholder følgende funksjoner:
 + [Kjøre shiny og esquisse](https://statisticsnorway.github.io/ssb-fellesr/articles/vignette_shiny_ssb.html) (`runApp_ssb`, `runExample_ssb`, `esquisser_ssb`)
 + [SSB format (`ssb_format`)](https://statisticsnorway.github.io/ssb-fellesr/articles/vignette_ssb_format.html) (`ssb_format`, `get_format`)
 + **Deprecated (utgått):** [Lese inn og skrive filer på Gamle Dapla](https://statisticsnorway.github.io/ssb-fellesr/articles/vignette__DAPLA_jukseark.html) (`read_SSB`, `write_SSB`, `gcs_bucket`, `gcs.list.files`, `gcs_list_objects`, `open_dataset` er **deprecated** siden `fellesr 0.3.0` – bruk vanlige R-funksjoner som `arrow::read_parquet()`, `arrow::write_parquet()` og `list.files()` direkte mot `/buckets/` på Dapla Lab)
+
+#### Produksjonssonen
++ [Uttrekk fra Dynarev i R](https://statisticsnorway.github.io/ssb-fellesr/articles/vignette_dynarev_uttrekk.html) (`dynarev_uttrekk`)
++ [Laste opp data til Statistikkbanken](https://statisticsnorway.github.io/ssb-fellesr/articles/vignette_statbank_lasting.html) (`statbank_lasting`)
++ [Kjøre shiny og esquisse](https://statisticsnorway.github.io/ssb-fellesr/articles/vignette_shiny_ssb.html) (`runApp_ssb`, `runExample_ssb`, `esquisser_ssb`)
+
 
 #### Visualisering og pakkeutvikling
 + [SSB theme for ggplot](https://statisticsnorway.github.io/ssb-fellesr/articles/vignette_SSB_theme.html)
@@ -71,5 +72,5 @@ I tillegg til `fellesr` har det blitt laget flere pakker for bruk i SSB. Under f
 
 
 ### Eksempler på produksjonsløp i R
-+ [Spesialisthelsetjenesten - Personell](https://github.com/statisticsnorway/spesh-personell/tree/master/Personelltabeller)
++ [Spesialisthelsetjenesten - Personell](https://github.com/statisticsnorway/stat-speshelse-personell)
 + [Verdsettelsesmodell-fritidsbolig](https://github.com/statisticsnorway/Verdsettelsesmodell-fritidsbolig)
