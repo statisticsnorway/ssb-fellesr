@@ -9,7 +9,7 @@
 #' @param skjema_cols Boolsk/karaktervektor. Hvis TRUE henter man alle variabler fra skjema. Hvis FALSE henter man ikke skjemadata, kun SFU-data (hvis `skjema_cols = TRUE`). Det er også mulig å lage en vektor/liste av variabelnavn, f.eks. `skjema_cols = c("variabel1", "variabel2")`, dersom man kun vil ha utvalgte variabler fra skjema.
 #' @param sfu_cols Boolsk/karaktervektor. Hvis TRUE blir alle variabler fra SFU for valgt delregister og skjema inkludert. For å kun velge én eller flere variabler fra SFU skrives disse i en vektor/liste, f.eks. `sfu_cols = c("variabel1", "variabel2")`.
 #' @param skjema_sfu_merge Boolsk. Hvis TRUE blir skjemadataene og SFU-dataene merget. Dersom FALSE blir dataene hentet som to separate datasett i en liste; \[1] skjemadata og \[2] SFU-data.
-#' @param dublettsjekk Boolsk/karaktervektor. Hvis TRUE sjekkes det for dubletter i skjemadata etter ENHETS_ID. Dersom man ønsker å sjekke for dubletter etter én eller flere selvvalgte variabler skrives disse i en vektor, f.eks. `dublettsjekk = c("variabel1", "variabel2")`. Liste med to datasett returneres; \[1] skjemadata og \[2] dublettdata (dersom det finnes dubletter, hvis ikke er denne blank).
+#' @param dublettsjekk Boolsk/karaktervektor. Hvis TRUE sjekkes det for dubletter etter ENHETS_ID. Dersom man ønsker å sjekke for dubletter etter én eller flere selvvalgte variabler (fra skjema og/eller SFU, hvis `sfu_cols` er valgt) skrives disse i en vektor, f.eks. `dublettsjekk = c("variabel1", "variabel2")`. Liste med datasett returneres; \[1] skjemadata (med ev. SFU-kolonner koblet på hvis `skjema_sfu_merge = TRUE`), \[2] dublettdata (dersom det finnes dubletter, hvis ikke er denne blank), og \[3] SFU-data (hvis `sfu_cols` er valgt og `skjema_sfu_merge = FALSE`).
 #' @param con_ask Boolsk/karaktervektor. Hvis TRUE får man opp en boks som spør etter Oracle-passord. Hvis FALSE spørres det ikke om passord. Ved å skrive `dynarev_uttrekk(con_ask = "con")` får man opp en boks som spør etter Oracle-passord og kun koblingen mot Oracle blir returnert (ikke data). Denne kan brukes dersom man skal lese inn flere skjema etter hverandre for å unngå å skrive inn passordet flere ganger.
 #' @param raadata Boolsk. Hvis FALSE returneres reviderte data (fra FELT_VERDI), TRUE returnerer rådata.
 #'
@@ -369,35 +369,6 @@ dynarev_uttrekk <- function(delregnr,
           # Merger karakter og numerisk
           skjema_data  <- dplyr::full_join(karakter, numerisk, by = c("SKJEMA", "ENHETS_ID", "ENHETS_TYPE", "DELREG_NR", "LOPENR", "RAD_NR"))
         }
-        # Dublettsjekk (etter ENHETS_ID)
-        if (dublettsjekk[1] == TRUE) {
-          dublett_test <- skjema_data %>%
-            dplyr::group_by(ENHETS_ID) %>%
-            dplyr::tally() %>%
-            dplyr::filter(n > 1)
-
-          if (nrow(dublett_test)>0) {
-            print(paste0("Dubletter finnes for ENHETS_ID: ", toString(unique(dublett_test$ENHETS_ID))))
-          } else {
-            print("Ingen dubletter")
-          }
-          return(list(skjema_data, dublett_test))
-        }
-        # Dublettsjekk (med valgte variabler)
-        if (class(dublettsjekk) == "character"){
-          dublettsjekk <- as.character(dublettsjekk)
-          dublett_test <- skjema_data %>%
-            dplyr::group_by_at(dublettsjekk) %>%
-            dplyr::tally() %>%
-            dplyr::filter(n > 1)
-
-          if (nrow(dublett_test)>0) {
-            print(paste0("Dubletter finnes for ENHETS_ID: ", toString(unique(dublett_test$ENHETS_ID))))
-          } else {
-            print("Ingen dubletter")
-          }
-          return(list(skjema_data, dublett_test))
-        }
         # Inkluder SFU-data (alle skjema og alle kolonner)
         if (skjema[1] == TRUE & sfu_cols[1] != FALSE) {
           if (grepl("FW-XAPROD", nodename)){
@@ -451,9 +422,76 @@ dynarev_uttrekk <- function(delregnr,
           }
         }
         # Lager SFU-subset
-        if (class(sfu_cols) == "character" & (dublettsjekk[1] == F)) {
+        if (class(sfu_cols) == "character") {
           sfu_subset <- sfu %>%
-            dplyr::select(ENHETS_ID, ENHETS_TYPE, DELREG_NR, all_of(sfu_cols))
+            dplyr::select(ENHETS_ID, ENHETS_TYPE, DELREG_NR, dplyr::all_of(sfu_cols))
+          sfu_out <- sfu_subset
+        } else if (sfu_cols[1] == TRUE) {
+          sfu_out <- sfu
+        }
+
+        # Kobler SFU på skjemadata dersom skjema_sfu_merge = TRUE
+        if (skjema_sfu_merge == TRUE & sfu_cols[1] != FALSE & skjema_cols[1] != FALSE) {
+          skjema_data <- dplyr::left_join(skjema_data, sfu_out, by = c("ENHETS_ID", "ENHETS_TYPE", "DELREG_NR"))
+        }
+
+        # Dublettsjekk (etter ENHETS_ID eller valgte variabler)
+        if (dublettsjekk[1] == TRUE | class(dublettsjekk) == "character") {
+          if (skjema_cols[1] == FALSE & sfu_cols[1] != FALSE) {
+            sjekk_data <- sfu_out
+          } else if (sfu_cols[1] != FALSE & class(dublettsjekk) == "character" & any(!dublettsjekk %in% names(skjema_data))) {
+            manglende_sfu_cols <- setdiff(dublettsjekk, names(skjema_data))
+            sfu_for_sjekk <- sfu %>%
+              dplyr::select(ENHETS_ID, ENHETS_TYPE, DELREG_NR, dplyr::any_of(manglende_sfu_cols))
+            sjekk_data <- dplyr::left_join(skjema_data, sfu_for_sjekk, by = c("ENHETS_ID", "ENHETS_TYPE", "DELREG_NR"))
+          } else {
+            sjekk_data <- skjema_data
+          }
+
+          if (dublettsjekk[1] == TRUE) {
+            dublett_test <- sjekk_data %>%
+              dplyr::group_by(ENHETS_ID) %>%
+              dplyr::tally() %>%
+              dplyr::filter(n > 1)
+
+            if (nrow(dublett_test) > 0) {
+              print(paste0("Dubletter finnes for ENHETS_ID: ", toString(unique(dublett_test$ENHETS_ID))))
+            } else {
+              print("Ingen dubletter")
+            }
+          }
+
+          if (class(dublettsjekk) == "character") {
+            dublettsjekk <- as.character(dublettsjekk)
+            dublett_test <- sjekk_data %>%
+              dplyr::group_by(dplyr::across(dplyr::all_of(dublettsjekk))) %>%
+              dplyr::tally() %>%
+              dplyr::filter(n > 1)
+
+            if (nrow(dublett_test) > 0) {
+              if (length(dublettsjekk) == 1) {
+                print(paste0("Dubletter finnes for ", dublettsjekk, ": ", toString(unique(dublett_test[[dublettsjekk]]))))
+              } else if ("ENHETS_ID" %in% names(sjekk_data)) {
+                dublett_enheter <- sjekk_data %>%
+                  dplyr::semi_join(dublett_test, by = dublettsjekk) %>%
+                  dplyr::pull(ENHETS_ID) %>%
+                  unique()
+                print(paste0("Dubletter finnes for ", toString(dublettsjekk), " (ENHETS_ID: ", toString(dublett_enheter), ")"))
+              } else {
+                print(paste0("Dubletter finnes for ", toString(dublettsjekk)))
+              }
+            } else {
+              print("Ingen dubletter")
+            }
+          }
+
+          if (skjema_cols[1] == FALSE & sfu_cols[1] != FALSE) {
+            return(list(sfu_out, dublett_test))
+          } else if (sfu_cols[1] != FALSE & skjema_sfu_merge == FALSE) {
+            return(list(skjema_data, dublett_test, sfu_out))
+          } else {
+            return(list(skjema_data, dublett_test))
+          }
         }
 
         ### Output:
@@ -463,7 +501,6 @@ dynarev_uttrekk <- function(delregnr,
         }
         # Både sfu_cols og skjema_cols - MERGE
         if ((sfu_cols[1] == T) & (skjema_sfu_merge == T) & (skjema_cols[1] == T) & (dublettsjekk[1] == F)) {
-          skjema_data <- dplyr::left_join(skjema_data, sfu, by = c("ENHETS_ID", "ENHETS_TYPE", "DELREG_NR"))
           return(skjema_data)
         }
         # Kun sfu_cols
@@ -476,7 +513,6 @@ dynarev_uttrekk <- function(delregnr,
         }
         # Både sfu_cols (utvalgte variabler) og skjema_cols - MERGE
         if ((class(sfu_cols) == "character") & (skjema_sfu_merge == T) & (skjema_cols[1] == T) & (dublettsjekk[1] == F)) {
-          skjema_data <- dplyr::left_join(skjema_data, sfu_subset, by = c("ENHETS_ID", "ENHETS_TYPE", "DELREG_NR"))
           return(skjema_data)
         }
         # Kun sfu_cols, utvalgte variabler
@@ -489,7 +525,6 @@ dynarev_uttrekk <- function(delregnr,
         }
         # Både sfu_cols og skjema_cols (utvalgte variabler) - MERGE
         if ((class(skjema_cols) == "character") & (sfu_cols[1] == T) & (skjema_sfu_merge == T) & (dublettsjekk[1] == F)) {
-          skjema_data <- dplyr::left_join(skjema_data, sfu, by = c("ENHETS_ID", "ENHETS_TYPE", "DELREG_NR"))
           return(skjema_data)
         }
         # Kun skjema_cols
@@ -506,7 +541,6 @@ dynarev_uttrekk <- function(delregnr,
         }
         # Både sfu_cols (utvalgte variabler) og skjema_cols (utvalgte variabler) - MERGE
         if ((class(sfu_cols) == "character") & (class(skjema_cols) == "character") & (skjema_sfu_merge == T) & (dublettsjekk[1] == F)) {
-          skjema_data <- dplyr::left_join(skjema_data, sfu_subset, by = c("ENHETS_ID", "ENHETS_TYPE", "DELREG_NR"))
           return(skjema_data)
         }
       }}

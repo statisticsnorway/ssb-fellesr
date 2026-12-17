@@ -30,7 +30,7 @@ dynarev_uttrekk(
 
 \item{skjema_sfu_merge}{Boolsk. Hvis TRUE blir skjemadataene og SFU-dataene merget. Dersom FALSE blir dataene hentet som to separate datasett i en liste; [1] skjemadata og [2] SFU-data.}
 
-\item{dublettsjekk}{Boolsk/karaktervektor. Hvis TRUE sjekkes det for dubletter i skjemadata etter ENHETS_ID. Dersom man ønsker å sjekke for dubletter etter én eller flere selvvalgte variabler skrives disse i en vektor, f.eks. \code{dublettsjekk = c("variabel1", "variabel2")}. Liste med to datasett returneres; [1] skjemadata og [2] dublettdata (dersom det finnes dubletter, hvis ikke er denne blank).}
+\item{dublettsjekk}{Boolsk/karaktervektor. Hvis TRUE sjekkes det for dubletter etter ENHETS_ID. Dersom man ønsker å sjekke for dubletter etter én eller flere selvvalgte variabler (fra skjema og/eller SFU, hvis \code{sfu_cols} er valgt) skrives disse i en vektor, f.eks. \code{dublettsjekk = c("variabel1", "variabel2")}. Liste med datasett returneres; [1] skjemadata (med ev. SFU-kolonner koblet på hvis \code{skjema_sfu_merge = TRUE}), [2] dublettdata (dersom det finnes dubletter, hvis ikke er denne blank), og [3] SFU-data (hvis \code{sfu_cols} er valgt og \code{skjema_sfu_merge = FALSE}).}
 
 \item{con_ask}{Boolsk/karaktervektor. Hvis TRUE får man opp en boks som spør etter Oracle-passord. Hvis FALSE spørres det ikke om passord. Ved å skrive \code{dynarev_uttrekk(con_ask = "con")} får man opp en boks som spør etter Oracle-passord og kun koblingen mot Oracle blir returnert (ikke data). Denne kan brukes dersom man skal lese inn flere skjema etter hverandre for å unngå å skrive inn passordet flere ganger.}
 
